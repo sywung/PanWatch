@@ -176,7 +176,8 @@ def _human_error(err: str | None) -> str | None:
 
 def check_update(current_version: str, proxy: str | None = None) -> dict[str, object]:
     repo = os.getenv("UPDATE_CHECK_DOCKER_REPO", "sunxiao0721/panwatch")
-    force_disable = os.getenv("UPDATE_CHECK_DISABLE", "").strip() in {"1", "true", "True"}
+    # 本 fork 未發布 image，預設關閉，以免提示升級到不含台股功能的上游 image；設為 0 可重新啟用
+    force_disable = os.getenv("UPDATE_CHECK_DISABLE", "1").strip() in {"1", "true", "True"}
     if force_disable:
         return {
             "enabled": False,

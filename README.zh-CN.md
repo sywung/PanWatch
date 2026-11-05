@@ -278,51 +278,13 @@ Langfuse / Tempo 同理,把 `OTEL_EXPORTER_OTLP_ENDPOINT` 指向对应 OTLP 入�
 
 </details>
 
-<details>
-<summary><b>发布（Docker 镜像）</b></summary>
-
-本项目内置 GitHub Actions 发布流程：
-
-- 打 tag（例如 `0.2.3`）会自动构建并推送 Docker 镜像
-  - `sunxiao0721/panwatch:0.2.3`
-  - `sunxiao0721/panwatch:latest`
-- 也支持在 GitHub Actions 里手动触发（workflow_dispatch）指定版本号
-
-需要在仓库 Secrets 中配置：
-
-- `DOCKERHUB_USERNAME`
-- `DOCKERHUB_TOKEN`
-
-</details>
-
 ## 支持项目
-
-### 赞助合作
-
-欢迎品牌赞助与合作，点击 [sunxiaoyes@outlook.com](mailto:sunxiaoyes@outlook.com?subject=PanWatch%20sponsorship) 联系。
-
-### 个人捐赠
 
 本分支完全免费开源。如果它节省了你的时间或改善了工作流，欢迎支持项目持续开发：
 
 [![捐赠](https://img.shields.io/badge/捐赠-ECPay%20绿界-E8590C?style=for-the-badge)](https://donate.twater.cc)
 
 PanWatch 原作者为 [TNT-Likely](https://github.com/TNT-Likely/PanWatch)，你也可以[支持原作者](https://github.com/TNT-Likely/PanWatch#support-the-project)。
-
-<details>
-<summary>USDT</summary>
-
-**币安 Pay**（币安 App 内扫码转账）：
-
-<img src="./docs/donate/binance.png" width="220" alt="币安 Pay 收款码" />
-
-**链上 USDT（TRC20）**——任意 TRON 钱包扫码：
-
-地址：`TKBV69B2AoU67p3vDhnJUbMJtZ1DxuUF5C`
-
-<img src="./docs/donate/trc20.png" width="220" alt="USDT TRC20 地址二维码" />
-
-</details>
 
 ## 贡献
 

@@ -287,23 +287,6 @@ Langfuse and Tempo work the same way: point `OTEL_EXPORTER_OTLP_ENDPOINT` to the
 
 </details>
 
-<details>
-<summary><b>Publishing Docker images</b></summary>
-
-The repository includes a GitHub Actions release workflow:
-
-- Pushing a tag such as `0.2.3` automatically builds and publishes:
-  - `sunxiao0721/panwatch:0.2.3`
-  - `sunxiao0721/panwatch:latest`
-- The workflow can also be started manually with `workflow_dispatch` and an explicit version.
-
-Configure these repository secrets before publishing:
-
-- `DOCKERHUB_USERNAME`
-- `DOCKERHUB_TOKEN`
-
-</details>
-
 ## Support the Project
 
 This fork is free and open source. If it saves you time or improves your workflow, you can support continued development:
@@ -311,21 +294,6 @@ This fork is free and open source. If it saves you time or improves your workflo
 [![Donate](https://img.shields.io/badge/Donate-ECPay%20綠界-E8590C?style=for-the-badge)](https://donate.twater.cc)
 
 PanWatch was originally created by [TNT-Likely](https://github.com/TNT-Likely/PanWatch); you can also [support the original author](https://github.com/TNT-Likely/PanWatch#support-the-project).
-
-<details>
-<summary>USDT</summary>
-
-**Binance Pay** — scan with the Binance app:
-
-<img src="./docs/donate/binance.png" width="220" alt="Binance Pay QR code" />
-
-**On-chain USDT (TRC20)** — scan with any TRON wallet:
-
-Address: `TKBV69B2AoU67p3vDhnJUbMJtZ1DxuUF5C`
-
-<img src="./docs/donate/trc20.png" width="220" alt="USDT TRC20 address QR code" />
-
-</details>
 
 ## Contributing
 

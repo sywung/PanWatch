@@ -92,7 +92,7 @@ function App() {
   const [upgradeOpen, setUpgradeOpen] = useState(false)
   const [upgradeInfo, setUpgradeInfo] = useState<{ latest: string; url: string } | null>(null)
   const checkedUpdateRef = useRef(false)
-  const repoUrl = 'https://github.com/TNT-Likely/PanWatch'
+  const repoUrl = 'https://github.com/sywung/PanWatch'
   const navItems = NAV_ITEMS.map(item => ({
     to: item.to,
     icon: item.icon,
@@ -123,7 +123,7 @@ function App() {
         if (!shouldOpen) return
         const dismissed = localStorage.getItem('panwatch_upgrade_dismissed_version') || ''
         if (dismissed === latest) return
-        setUpgradeInfo({ latest, url: String(res?.release_url || 'https://github.com/sunxiao0721/PanWatch/releases') })
+        setUpgradeInfo({ latest, url: String(res?.release_url || 'https://github.com/sywung/PanWatch/releases') })
         setUpgradeOpen(true)
       })
       .catch(() => {})
@@ -344,7 +344,7 @@ function App() {
             </Button>
             <Button
               onClick={() => {
-                const url = upgradeInfo?.url || 'https://github.com/sunxiao0721/PanWatch/releases'
+                const url = upgradeInfo?.url || 'https://github.com/sywung/PanWatch/releases'
                 window.open(url, '_blank', 'noopener,noreferrer')
               }}
             >

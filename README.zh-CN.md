@@ -11,21 +11,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/TNT-Likely/PanWatch/stargazers"><img src="https://img.shields.io/github/stars/TNT-Likely/PanWatch?style=flat&amp;logo=github&amp;color=yellow" alt="GitHub stars" /></a>
-  <a href="https://hub.docker.com/r/sunxiao0721/panwatch"><img src="https://img.shields.io/docker/pulls/sunxiao0721/panwatch?logo=docker&amp;label=docker%20pulls&amp;color=2496ED" alt="Docker Pulls" /></a>
+  <a href="https://github.com/sywung/PanWatch/stargazers"><img src="https://img.shields.io/github/stars/sywung/PanWatch?style=flat&amp;logo=github&amp;color=yellow" alt="GitHub stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
-  <a href="https://github.com/TNT-Likely/PanWatch/commits/main"><img src="https://img.shields.io/github/last-commit/TNT-Likely/PanWatch" alt="Last commit" /></a>
-  <a href="https://github.com/TNT-Likely/PanWatch"><img src="https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&amp;logoColor=white" alt="PWA" /></a>
-</p>
-
-<p align="center">
-  <a href="https://www.star-history.com/tnt-likely/panwatch">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=TNT-Likely/PanWatch&type=trending&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=TNT-Likely/PanWatch&type=trending" />
-      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=TNT-Likely/PanWatch&type=trending" />
-    </picture>
-  </a>
+  <a href="https://github.com/sywung/PanWatch/commits/feat/tw-futures"><img src="https://img.shields.io/github/last-commit/sywung/PanWatch" alt="Last commit" /></a>
+  <a href="https://github.com/sywung/PanWatch"><img src="https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&amp;logoColor=white" alt="PWA" /></a>
 </p>
 
 ![盯盘侠 PanWatch · TradingAgents 深度分析演示](docs/screenshots/zh-CN/tradingagents-demo.gif)
@@ -72,14 +61,21 @@ ETF 深度分析使用基金上下文，不套用上市公司的财报。基金�
 
 ## 快速开始
 
+本分支没有发布现成的 Docker 镜像，请从源码构建：
+
 ```bash
+git clone https://github.com/sywung/PanWatch.git
+cd PanWatch
+git checkout feat/tw-futures
+
+docker build -t panwatch-tw .        # 使用 Podman 时把 docker 换成 podman
 docker run -d \
-  --name panwatch \
+  --name panwatch-tw \
   --restart unless-stopped \
   -e TZ=Asia/Shanghai \
   -p 8000:8000 \
-  -v panwatch_data:/app/data \
-  sunxiao0721/panwatch:latest
+  -v panwatch_tw_data:/app/data \
+  panwatch-tw
 ```
 
 访问 `http://localhost:8000`，创建登录账号。
@@ -105,22 +101,23 @@ docker run -d \
 ```yaml
 services:
   panwatch:
-    image: sunxiao0721/panwatch:latest
-    container_name: panwatch
+    build: .
+    image: panwatch-tw
+    container_name: panwatch-tw
     environment:
       TZ: "Asia/Shanghai"
     ports:
       - "8000:8000"
     volumes:
-      - panwatch_data:/app/data
+      - panwatch_tw_data:/app/data
     restart: unless-stopped
 
 volumes:
-  panwatch_data:
+  panwatch_tw_data:
 ```
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
 修改 `environment.TZ` 为所需 IANA 时区，再执行 `docker compose up -d` 重建容器。

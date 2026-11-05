@@ -16,21 +16,10 @@
 
 [Quick start](#quick-start) · [Feature overview](#-feature-overview) · [Core features](#core-features) · [Development](#local-development) · [Support](#support-the-project) · [Contributing](#contributing)
 
-[![GitHub stars](https://img.shields.io/github/stars/TNT-Likely/PanWatch?style=flat&logo=github&color=yellow)](https://github.com/TNT-Likely/PanWatch/stargazers)
-[![Docker Pulls](https://img.shields.io/docker/pulls/sunxiao0721/panwatch?logo=docker&label=docker%20pulls&color=2496ED)](https://hub.docker.com/r/sunxiao0721/panwatch)
+[![GitHub stars](https://img.shields.io/github/stars/sywung/PanWatch?style=flat&logo=github&color=yellow)](https://github.com/sywung/PanWatch/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Last commit](https://img.shields.io/github/last-commit/TNT-Likely/PanWatch)](https://github.com/TNT-Likely/PanWatch/commits/main)
-[![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white)](https://github.com/TNT-Likely/PanWatch)
-
-<p align="center">
-  <a href="https://www.star-history.com/tnt-likely/panwatch">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=TNT-Likely/PanWatch&type=trending&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=TNT-Likely/PanWatch&type=trending" />
-      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=TNT-Likely/PanWatch&type=trending" />
-    </picture>
-  </a>
-</p>
+[![Last commit](https://img.shields.io/github/last-commit/sywung/PanWatch)](https://github.com/sywung/PanWatch/commits/feat/tw-futures)
+[![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white)](https://github.com/sywung/PanWatch)
 
 ![PanWatch TradingAgents deep-analysis demo](docs/screenshots/tradingagents-demo.gif)
 
@@ -78,14 +67,21 @@ ETF deep analysis uses fund-specific context and does not substitute company fin
 
 ## Quick Start
 
+This fork does not publish a Docker image, so build it from source:
+
 ```bash
+git clone https://github.com/sywung/PanWatch.git
+cd PanWatch
+git checkout feat/tw-futures
+
+docker build -t panwatch-tw .        # with Podman, replace docker with podman
 docker run -d \
-  --name panwatch \
+  --name panwatch-tw \
   --restart unless-stopped \
   -e TZ=Asia/Shanghai \
   -p 8000:8000 \
-  -v panwatch_data:/app/data \
-  sunxiao0721/panwatch:latest
+  -v panwatch_tw_data:/app/data \
+  panwatch-tw
 ```
 
 Open `http://localhost:8000` and create your login credentials.
@@ -112,22 +108,23 @@ browser timezone. [Timezone policy](docs/timezones.md)
 ```yaml
 services:
   panwatch:
-    image: sunxiao0721/panwatch:latest
-    container_name: panwatch
+    build: .
+    image: panwatch-tw
+    container_name: panwatch-tw
     environment:
       TZ: "Asia/Shanghai"
     ports:
       - "8000:8000"
     volumes:
-      - panwatch_data:/app/data
+      - panwatch_tw_data:/app/data
     restart: unless-stopped
 
 volumes:
-  panwatch_data:
+  panwatch_tw_data:
 ```
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
 Change `environment.TZ` to your IANA timezone and run `docker compose up -d` to recreate

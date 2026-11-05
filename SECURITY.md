@@ -15,13 +15,12 @@ before reporting an issue whenever practical.
 ## Reporting a vulnerability / 报告安全漏洞
 
 **Do not open a public issue, pull request, or discussion for a suspected
-vulnerability.** Send a private report to
-[sunxiaoyes@outlook.com](mailto:sunxiaoyes@outlook.com) with the subject
-`[PanWatch Security]`. English and Simplified Chinese reports are both welcome.
+vulnerability.** Send a private report through
+[GitHub private vulnerability reporting](https://github.com/sywung/PanWatch/security/advisories/new).
+English and Chinese reports are both welcome.
 
-**请勿通过公开 Issue、PR 或讨论披露疑似安全漏洞。** 请将报告私下发送至
-[sunxiaoyes@outlook.com](mailto:sunxiaoyes@outlook.com)，邮件主题使用
-`[PanWatch Security]`。欢迎使用英文或简体中文。
+**请勿通过公开 Issue、PR 或讨论披露疑似安全漏洞。** 请通过
+[GitHub 私密漏洞报告](https://github.com/sywung/PanWatch/security/advisories/new)提交。欢迎使用英文或中文。
 
 Please include, when available:
 

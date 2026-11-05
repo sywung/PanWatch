@@ -11,7 +11,7 @@ body:
 
         感谢帮助改进 PanWatch。提交前请移除 API Key、Token、Cookie、账户标识、持仓数据及其他隐私信息。
 
-        **Security issue? Do not file it here.** Follow the [security policy](https://github.com/TNT-Likely/PanWatch/security/policy) instead.
+        **Security issue? Do not file it here.** Follow the [security policy](https://github.com/sywung/PanWatch/security/policy) instead.
   - type: textarea
     id: summary
     attributes:

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   dashboardApi: {
     indices: vi.fn(),
-    intradayScan: vi.fn(),
+    intradaySnapshot: vi.fn(),
     overview: vi.fn(),
     portfolioSummary: vi.fn(),
     marketStatus: vi.fn(),
@@ -38,7 +38,7 @@ describe('DashboardPage loading', () => {
     window.localStorage.setItem('panwatch_onboarding_completed', 'true')
 
     mocks.dashboardApi.indices.mockResolvedValue([])
-    mocks.dashboardApi.intradayScan.mockResolvedValue({ stocks: [] })
+    mocks.dashboardApi.intradaySnapshot.mockResolvedValue({ stocks: [] })
     mocks.dashboardApi.overview.mockResolvedValue({
       action_center: {
         opportunities: [{

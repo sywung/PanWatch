@@ -124,6 +124,8 @@ class PriceAlertScheduler:
             replace_existing=True,
             coalesce=True,
             max_instances=1,
+            # 06:30 Mac 多半在睡眠；醒來後補跑一次，不因錯過時間而跳過
+            misfire_grace_time=None,
         )
 
     def start(self):

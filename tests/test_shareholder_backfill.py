@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -161,6 +163,7 @@ def test_api_first_open_backfills_history(client, db, web, monkeypatch):
 
 
 def test_api_does_not_backfill_again_once_history_exists(client, db, web, monkeypatch):
+    monkeypatch.setattr(svc, "_today", lambda: date(2026, 10, 10))  # 最新週 10-08 尚未過期
     monkeypatch.setattr(svc, "fetch_shareholders", lambda s: [])
     client.get("/api/shareholders/dispersion", params={"symbol": "2330"})
     n = len(web.calls)

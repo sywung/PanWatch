@@ -31,7 +31,8 @@ def get_shareholder_dispersion(
             "集保股權分散表僅支援台股",
         )
     stored_rows = service.get_history(db, normalized_symbol, normalized_market, weeks=2)
-    if len(stored_rows) < 2:
+    # 排程在 Mac 睡眠時不會跑：資料不足或最新週過期都即時補抓（回補會略過已有的週）
+    if len(stored_rows) < 2 or service.is_stale(stored_rows[-1].data_date):
         service.fetch_and_store(db, [normalized_symbol])
         service.backfill_symbol(db, normalized_symbol, market=normalized_market)
     rows = service.get_history(db, normalized_symbol, normalized_market, weeks)

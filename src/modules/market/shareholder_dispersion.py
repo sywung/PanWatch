@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 
 from sqlalchemy.orm import Session
 
@@ -10,6 +11,22 @@ from marketdata.types import ShareholderItem
 from src.platform.persistence.models import ShareholderDispersion, Stock
 
 logger = logging.getLogger(__name__)
+
+# 集保每週五資料、週末公布；最新一筆超過這個天數就表示漏了新的一週
+STALE_AFTER_DAYS = 8
+
+
+def _today() -> date:
+    return date.today()
+
+
+def is_stale(data_date: str | None, *, today: date | None = None) -> bool:
+    """本機最新週距今超過 STALE_AFTER_DAYS 天（或日期無法解析）就該重抓。"""
+    try:
+        latest = date.fromisoformat(str(data_date))
+    except ValueError:
+        return True
+    return ((today or _today()) - latest).days >= STALE_AFTER_DAYS
 
 
 def fetch_shareholders(symbols: list[str]) -> list[ShareholderItem]:

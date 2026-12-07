@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,12 @@ def _item(symbol="2330", date="2026-10-01", *, thousand=84.77, holders=3_020_649
 def _no_web_history(monkeypatch):
     """回補歷史會打集保官網；本檔的案例都不該碰外網。回補專屬案例在 test_shareholder_backfill.py。"""
     monkeypatch.setattr(svc, "fetch_history_levels", lambda symbol, skip_dates=(): [])
+
+
+@pytest.fixture(autouse=True)
+def _fixed_today(monkeypatch):
+    """種子資料最新週是 2026-10-08；固定「今天」讓既有案例不觸發過期重抓。"""
+    monkeypatch.setattr(svc, "_today", lambda: date(2026, 10, 10))
 
 
 @pytest.fixture
@@ -252,6 +259,42 @@ def test_api_lazy_fetches_when_nothing_stored(client, db, monkeypatch):
     assert db.query(ShareholderDispersion).count() == 1
 
 
+def test_api_refreshes_when_latest_week_is_stale(client, db, monkeypatch):
+    # Mac 睡眠時 06:30 排程不會跑，本機停在舊週；開 K 線時要自己補上
+    _seed_three_weeks(db)
+    monkeypatch.setattr(svc, "_today", lambda: date(2026, 12, 7))
+    fetched = []
+    monkeypatch.setattr(svc, "fetch_shareholders", lambda s: fetched.append(s) or [_item(x, "2026-12-04") for x in s])
+    backfilled = []
+    monkeypatch.setattr(svc, "fetch_history_levels",
+                        lambda symbol, skip_dates=(): backfilled.append(set(skip_dates)) or [("2026-11-27", _levels())])
+    body = client.get("/api/shareholders/dispersion", params={"symbol": "2330"}).json()
+    assert fetched == [["2330"]]
+    assert "2026-10-08" in backfilled[0]  # 已有的週不重抓
+    assert body["latest"]["data_date"] == "2026-12-04"
+    assert [h["data_date"] for h in body["history"]][-2:] == ["2026-11-27", "2026-12-04"]
+
+
+def test_api_does_not_refetch_when_latest_week_is_recent(client, db, monkeypatch):
+    _seed_three_weeks(db)
+    monkeypatch.setattr(svc, "_today", lambda: date(2026, 10, 15))  # 10-08 後 7 天，下一週可能還沒公布
+
+    def must_not_fetch(*args, **kwargs):
+        raise AssertionError("不該重抓")
+
+    monkeypatch.setattr(svc, "fetch_shareholders", must_not_fetch)
+    monkeypatch.setattr(svc, "fetch_history_levels", must_not_fetch)
+    body = client.get("/api/shareholders/dispersion", params={"symbol": "2330"}).json()
+    assert body["latest"]["data_date"] == "2026-10-08"
+
+
+def test_is_stale_boundary():
+    assert svc.is_stale("2026-10-08", today=date(2026, 10, 15)) is False
+    assert svc.is_stale("2026-10-08", today=date(2026, 10, 16)) is True
+    assert svc.is_stale(None, today=date(2026, 10, 16)) is True
+    assert svc.is_stale("not-a-date", today=date(2026, 10, 16)) is True
+
+
 def test_api_unknown_symbol_is_200_with_empty_payload(client, monkeypatch):
     monkeypatch.setattr(svc, "fetch_shareholders", lambda s: [])
     resp = client.get("/api/shareholders/dispersion", params={"symbol": "9999"})
@@ -297,6 +340,9 @@ def test_scheduler_registers_daily_dispersion_job():
     assert "hour='6'" in trigger and "minute='30'" in trigger
     assert job.trigger.timezone.key == "Asia/Taipei"
     assert "day_of_week" not in trigger  # 每天跑；冪等，免得猜集保哪天公布
+    # Mac 06:30 多半在睡眠，醒來後要補跑，不能因為錯過時間就跳過
+    assert job.misfire_grace_time is None
+    assert job.coalesce is True
     # 原有工作沒被擠掉
     assert s.scheduler.get_job("price_alert_scan") is not None
     assert s.scheduler.get_job("futures_rollover_morning") is not None

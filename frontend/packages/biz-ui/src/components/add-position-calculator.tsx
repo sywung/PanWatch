@@ -6,6 +6,7 @@ import { Input } from '@panwatch/base-ui/components/ui/input'
 import { useToast } from '@panwatch/base-ui/components/ui/toast'
 import { useTranslation } from 'react-i18next'
 import { marketCurrency, marketLotSize } from '../market'
+import { formatQuantity } from '@/lib/position-quantity'
 
 export interface AddPositionCalc {
   newQty: number
@@ -54,6 +55,11 @@ function fmt(n: number | null | undefined, d = 2): string {
 function fmtInt(n: number | null | undefined): string {
   if (n == null || !isFinite(n)) return '--'
   return Math.round(n).toLocaleString()
+}
+/** 数量可能是碎股，用数量格式化避免四舍五入丢掉小数。 */
+function fmtQty(n: number | null | undefined): string {
+  if (n == null || !isFinite(n)) return '--'
+  return formatQuantity(n)
 }
 
 const VERDICT_STYLE: Record<string, string> = {
@@ -133,7 +139,7 @@ export default function AddPositionCalculator({
         market,
         current_quantity: currentQuantity,
         current_cost: currentCost,
-        add_quantity: Math.round(addQty),
+        add_quantity: addQty,
         add_price: addPrice,
       })
       setAiResult(res)
@@ -203,7 +209,7 @@ export default function AddPositionCalculator({
 
           {mode === 'amount' && addQty > 0 && (
             <div className="text-[10px] text-muted-foreground">
-              {tr('estimatedShares', { shares: fmtInt(addQty), lots: lotSize ? tr('estimatedLots', { lots: fmtInt(addQty / lotSize) }) : '' })}
+              {tr('estimatedShares', { shares: fmtQty(addQty), lots: lotSize ? tr('estimatedLots', { lots: fmtInt(addQty / lotSize) }) : '' })}
             </div>
           )}
 
@@ -225,7 +231,7 @@ export default function AddPositionCalculator({
               <div className="flex justify-between">
                 <span className="text-muted-foreground">{tr('total')}</span>
                 <span className="font-mono">
-                  {fmtInt(calc.newQty)} / {fmtInt(calc.totalInvested)}
+                  {fmtQty(calc.newQty)} / {fmtInt(calc.totalInvested)}
                 </span>
               </div>
               {lotWarn && (
@@ -252,7 +258,7 @@ export default function AddPositionCalculator({
                   <span className="text-muted-foreground">{tr('targetHint')}</span>
                 ) : reverseShares != null ? (
                   <span>
-                    {tr('required', { shares: fmtInt(reverseShares), lots: lotSize ? tr('estimatedLots', { lots: fmtInt(Math.ceil(reverseShares / lotSize)) }) : '' })}
+                    {tr('required', { shares: fmtQty(reverseShares), lots: lotSize ? tr('estimatedLots', { lots: fmtInt(Math.ceil(reverseShares / lotSize)) }) : '' })}
                     <br />{t('approximatelyWithCurrency', { amount: fmtInt(reverseShares * addPrice), currency })}
                   </span>
                 ) : (

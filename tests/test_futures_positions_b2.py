@@ -250,7 +250,7 @@ def test_portfolio_summary_adds_futures_pnl_to_assets_only(db, account, monkeypa
     db.add(Position(account_id=account.id, stock_id=st.id, cost_price=900.0, quantity=1000))
     db.commit()
     monkeypatch.setattr(accounts, "_fetch_quotes_for_stocks", lambda stocks: {
-        "2330": {"symbol": "2330", "current_price": 1000.0, "change_pct": 1.0, "prev_close": 990.0},
+        ("TW", "2330"): {"symbol": "2330", "current_price": 1000.0, "change_pct": 1.0, "prev_close": 990.0},
     })
     _create(db, account)  # +80,000
 

@@ -13,6 +13,7 @@ export const settings = {
   language: {
     title: 'Interface language',
     traditionalChinese: '繁體中文',
+    menuLabel: 'Language',
     simplifiedChinese: '简体中文',
     english: 'English',
     switchAria: 'Switch interface language',

@@ -1,6 +1,7 @@
 import asyncio
 from copy import deepcopy
 import logging
+import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -12,7 +13,7 @@ from pydantic import BaseModel
 
 from src.platform.persistence.database import get_db
 from src.platform.persistence.models import AgentConfig, AgentRun, LogEntry
-from src.modules.automation.scheduling_policy import schedule_plans, request_scheduler_reload
+from src.modules.automation.scheduling_policy import schedule_phase, schedule_plans, request_scheduler_reload
 from src.platform.scheduling.schedule_parser import parse_schedule, preview_schedule
 from src.platform.scheduling.schedule_parser import count_runs_within
 from src.platform.runtime.config import Settings
@@ -141,6 +142,13 @@ def _validate_intraday_monitor_config(config: dict | None) -> dict:
     return dict(config)
 
 
+def _scheduler_agent_names():
+    """Live scheduler registrations; None when the server module is absent (tests, scripts)."""
+    runtime = sys.modules.get("server")
+    agents = getattr(getattr(runtime, "scheduler", None), "agents", None)
+    return set(agents) if isinstance(agents, dict) else None
+
+
 @router.get("/health")
 def agents_health(
     include_internal: bool = Query(default=False),
@@ -155,6 +163,7 @@ def agents_health(
 
     now = datetime.now(tzinfo)
     horizon = now + timedelta(hours=24)
+    registered = _scheduler_agent_names()
 
     query = db.query(AgentConfig)
     if not include_internal:
@@ -174,9 +183,9 @@ def agents_health(
                 runs = []
                 for plan in schedule_plans(db, a):
                     runs.extend(preview_schedule(plan.schedule, count=3, timezone=tz, start=now,
-                        markets=plan.markets, trading_hours_only=a.name == "intraday_monitor"))
+                        markets=plan.markets, phase=schedule_phase(a.name)))
                     next_24h_count += count_runs_within(plan.schedule, start=now, end=horizon,
-                        timezone=tz, markets=plan.markets, trading_hours_only=a.name == "intraday_monitor")
+                        timezone=tz, markets=plan.markets, phase=schedule_phase(a.name))
                 next_runs = [r.isoformat() for r in sorted(set(runs))[:3]]
             except Exception:
                 next_runs = []
@@ -198,6 +207,13 @@ def agents_health(
             if a.enabled and (last.status or "") == "failed":
                 recent_failed_count += 1
 
+        scheduled = None
+        warnings: list[str] = []
+        if registered is not None:
+            scheduled = a.name in registered
+            if a.enabled and (a.kind or infer_agent_kind(a.name)) == AGENT_KIND_WORKFLOW and not scheduled:
+                warnings.append("已启用但未注册到调度器：没有任何个股绑定或调度计划，请在股票详情中绑定后重载调度器")
+
         out.append(
             {
                 "name": a.name,
@@ -209,6 +225,8 @@ def agents_health(
                 "execution_mode": a.execution_mode or "batch",
                 "next_runs": next_runs,
                 "last_run": last_run,
+                "scheduled": scheduled,
+                "warnings": warnings,
             }
         )
 
@@ -391,7 +409,7 @@ def preview_schedule_expr(schedule: str, count: int = Query(default=5, ge=1, le=
         markets = sorted({market for plan in plans if plan.stock_agent_id is None for market in plan.markets})
     try:
         runs = preview_schedule(schedule, count=count, timezone=tz, markets=markets,
-                                trading_hours_only=agent_name == "intraday_monitor") if schedule else []
+                                phase=schedule_phase(agent_name)) if schedule else []
     except ValueError as exc:
         raise api_error(400, "agent_schedule_invalid", "调度表达式无法解析") from exc
     return {"schedule": schedule, "timezone": tz, "next_runs": [r.isoformat() for r in runs],
@@ -408,7 +426,7 @@ def preview_agent_schedule(agent_name: str, count: int = Query(default=5, ge=1, 
     try:
         runs = [run for plan in schedule_plans(db, agent)
                 for run in preview_schedule(plan.schedule, count=count, timezone=tz,
-                    markets=plan.markets, trading_hours_only=agent_name == "intraday_monitor")]
+                    markets=plan.markets, phase=schedule_phase(agent_name))]
     except ValueError as exc:
         raise api_error(400, "agent_schedule_invalid", "调度表达式无法解析") from exc
     return {"schedule": agent.schedule, "timezone": tz,
@@ -707,7 +725,7 @@ def get_run_progress(trace_id: str, db: Session = Depends(get_db)):
         "completed_stages": [...],
         "elapsed_sec": float,
         "total_cost_usd": float,
-        "stages": [{"name": ..., "status": "pending"|"running"|"done"}, ...],
+        "stages": [{"name": ..., "status": "pending"|"running"|"done"|"failed"|"review"}, ...],
         "run": {  # 最终 AgentRun(已完成时)
             "status": ..., "result": ..., "error": ..., "duration_ms": ...
         }
@@ -721,7 +739,10 @@ def get_run_progress(trace_id: str, db: Session = Depends(get_db)):
     research = db.query(ResearchRun).filter(ResearchRun.trace_id == trace_id).order_by(ResearchRun.created_at.desc()).first()
     if research:
         progress = research.progress or {}
-        stages = [{"name": role, "status": "running" if event["status"] in {"running", "tool_started"} else "done"}
+        # A provider/tool reply is not a validated role result. Only explicit
+        # completion events advance the graph; preserve failure/review states.
+        stages = [{"name": role, "status": "done" if event.get("status") in {"done", "skipped"}
+                   else event["status"] if event.get("status") in {"failed", "review"} else "running"}
                   for role, event in progress.items()]
         active = [s["name"] for s in stages if s["status"] == "running"]
         lifecycle = db.query(AgentRun).filter(AgentRun.trace_id == trace_id).order_by(AgentRun.id.desc()).first()

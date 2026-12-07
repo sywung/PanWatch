@@ -78,7 +78,8 @@ def test_failed_signal_is_retryable_and_does_not_publish_a_draft(host, monkeypat
     fast_config(engine, max_attempts=1)
     monkeypatch.setattr(IntradayMonitorAgent, 'collect', lambda self, context: changed(context))
     first = asyncio.run(IntradayMonitorAgent().run(make_context('failure')))
-    assert first.raw_data['completion'] == 'budget_exhausted' and first.raw_data['suggestions'] == {}
+    assert first.raw_data['completion'] == 'degraded' and first.raw_data['suggestions'] == {}
+    assert first.raw_data['research_report']['runtime']['group_failures'] == {'CN:600519': 'budget_exhausted'}
     with Session(engine) as db, db.begin():
         from src.platform.persistence.models import AgentConfig
         row = db.scalars(select(AgentConfig).where(AgentConfig.name == 'intraday_monitor')).one()
@@ -101,6 +102,21 @@ def test_templates_validate_dependencies_and_preserve_explicit_global_budget_cap
     _, policy = validate_config({'max_attempts': 5, 'max_tools': 1}, 'daily_report')
     result = service.scope_policy(policy, {'max_attempts': 5, 'max_tools': 1}, 30)
     assert result.max_attempts == 5 and result.max_tools == 1
+
+
+def test_session_deadline_defaults_leave_headroom_for_slow_providers():
+    assert validate_config({}, 'premarket_outlook')[1].deadline_seconds == 480
+    assert validate_config({}, 'daily_report')[1].deadline_seconds == 600
+    assert validate_config({}, 'intraday_monitor')[1].deadline_seconds == 120
+
+
+@pytest.mark.parametrize('name', ['daily_report', 'premarket_outlook', 'intraday_monitor'])
+def test_default_and_existing_configs_disable_resource_caps_until_explicitly_enabled(name):
+    for config in [{}, {'max_attempts': 1, 'max_output_tokens': 128, 'deadline_seconds': 1}]:
+        assert validate_config(config, name)[1].budget_enabled is False
+        assert validate_config({**config, 'budget_enabled': True}, name)[1].budget_enabled is True
+    metadata = templates_for(name)
+    assert all(t['defaults']['budget_enabled'] is False for t in metadata['templates'])
 
 
 def test_explicit_review_runs_without_price_trigger_and_baseline_failure_preserves_audit(host, monkeypatch, tmp_path):
@@ -150,7 +166,10 @@ def test_active_stock_captures_market_context_but_quiet_run_does_not(host, monke
     engine, _ = host
     monkeypatch.setenv('DATA_DIR', str(tmp_path))
     fast_config(engine)
-    indices = AsyncMock(return_value=[{'name': 'Controlled index', 'symbol': '000001', 'market': 'CN', 'current_price': 3000, 'change_pct': 1}])
+    from test_investment_research_integration import FIXTURE_AS_OF
+    indices = AsyncMock(return_value=[{'name': 'Controlled index', 'symbol': '000001', 'market': 'CN',
+                                       'current_price': 3000, 'change_pct': 1, 'source': 'session-fixture',
+                                       'source_timestamp': FIXTURE_AS_OF}])
     monkeypatch.setattr(DailyReportAgent, '_fetch_index_for_market', indices)
     monkeypatch.setattr(IntradayMonitorAgent, 'collect', lambda self, context: changed(context))
     result = asyncio.run(IntradayMonitorAgent().run(make_context('market-active')))

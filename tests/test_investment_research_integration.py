@@ -14,7 +14,7 @@ from src.modules.automation.base import AgentContext, PortfolioInfo
 from src.modules.automation.daily_report import DailyReportAgent
 from src.modules.automation.premarket_outlook import PremarketOutlookAgent
 from src.modules.automation.intraday_monitor import IntradayMonitorAgent
-from src.modules.research.orchestration import entry, repository, service
+from src.modules.research.orchestration import entry, evidence, repository, service
 from src.modules.research.orchestration.models import ResearchRun, ResearchArtifact, ResearchDelivery, ResearchOutbox
 from src.platform.persistence.database import Base
 from src.platform.persistence.models import AgentConfig, StockSuggestion, AgentPredictionOutcome, AnalysisHistory
@@ -26,6 +26,13 @@ spec = importlib.util.spec_from_file_location("investment_test_models", Path(__f
 scripts = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scripts)
 
+FIXTURE_AS_OF = datetime.fromisoformat("2026-11-25T15:00:00+08:00")
+FIXTURE_QUOTES = {
+    MarketCode.CN: FIXTURE_AS_OF,
+    MarketCode.HK: datetime.fromisoformat("2026-11-24T16:00:00+08:00"),
+    MarketCode.US: datetime.fromisoformat("2026-11-24T16:00:00-05:00"),
+}
+
 
 @pytest.fixture
 def host(tmp_path, monkeypatch):
@@ -33,6 +40,15 @@ def host(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     monkeypatch.setattr(repository, "engine", engine)
     monkeypatch.setattr(entry, "engine", engine)
+    # These scripted snapshots represent the mainland close, independently of
+    # the machine clock used for leases, deadlines, or unrelated test quotes.
+    check_quote = evidence.session_quote_validity
+    def check_fixture_quote(agent_name, market, quote, observed):
+        source = quote.get("source") if isinstance(quote, dict) else getattr(quote, "source", None)
+        if source == "session-fixture":
+            observed = FIXTURE_AS_OF
+        return check_quote(agent_name, market, quote, observed)
+    monkeypatch.setattr(evidence, "session_quote_validity", check_fixture_quote)
     monkeypatch.setattr(DailyReportAgent, "_fetch_index_for_market", AsyncMock(return_value=[]))
     model = scripts.Model()
     monkeypatch.setattr(service, "ResearchModelGateway", lambda client: model)
@@ -54,14 +70,16 @@ def make_context(trace="test-host", keys=((MarketCode.CN, "600519"),)):
 def configure(engine, name, mode="langgraph", **policy):
     with Session(engine) as db, db.begin():
         db.add(AgentConfig(name=name, display_name=name, enabled=False, config={"research_graph": {
-            "engine": mode, "template": "custom_research", "specialists": ["technical", "flow", "events"], "max_attempts": 25,
+            "engine": mode, "budget_enabled": True, "template": "custom_research", "specialists": ["technical", "flow", "events"], "max_attempts": 25,
             "max_total_tokens": 250000, **policy}}))
 
 
 async def collected(context):
     packs = {}
     for stock in context.watchlist:
-        quote = StockData(stock.symbol, stock.name, stock.market, 100, 0, 0, 100, 10000, 100, 101, 99, 100)
+        when = FIXTURE_QUOTES[stock.market]
+        quote = StockData(stock.symbol, stock.name, stock.market, 100, 0, 0, 100, 10000, 100, 101, 99, 100,
+                          quote_date=when.date(), source_timestamp=when, source="session-fixture")
         packs[stock.symbol] = SimpleNamespace(quote=quote, technical={"volume_ratio": 1}, missing=[],
             news=SimpleNamespace(items=[]), events=SimpleNamespace(items=[]), capital_flow={"net": 10}, sources={"quote": "fixture"})
     first = next(iter(packs.values()))
@@ -260,7 +278,102 @@ def test_gateway_meters_each_fallback_and_disables_sdk_retries(with_tools):
     assert len(sent) == 2 and all(o["max_retries"] == 0 for o in options)
     assert succeeded.call_args.kwargs["reasoning_effort"] == "low"
     assert succeeded.call_args.kwargs.get("response_format") == (None if with_tools else {"type": "json_object"})
+    assert failed.call_args.kwargs.get("response_format") == (None if with_tools else {"type": "json_object"})
+    assert "reasoning_effort" not in failed.call_args.kwargs
     assert reply.model == "actual-model" and reply.usage == {"input_tokens": 12, "output_tokens": 4}
+
+
+def test_gateway_strips_json_mode_when_the_endpoint_rejects_it():
+    import httpx
+    from openai import BadRequestError
+    from src.modules.research.orchestration.gateway import ResearchModelGateway
+    request = httpx.Request("POST", "http://test")
+    sent_kwargs, permits = [], []
+    response = SimpleNamespace(model="actual-model", usage=SimpleNamespace(prompt_tokens=7, completion_tokens=3),
+        choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content='{}', tool_calls=[]))])
+    async def create(**kwargs):
+        sent_kwargs.append(kwargs)
+        if "response_format" in kwargs:
+            raise BadRequestError("response_format is not supported by this endpoint",
+                                  response=httpx.Response(400, request=request), body=None)
+        return response
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    def with_options(**kwargs):
+        return sdk
+    client = SimpleNamespace(_iter_candidates=lambda: [(SimpleNamespace(model="deepseek-v4", client=SimpleNamespace(with_options=with_options)), "qa-only")])
+    async def permit():
+        permits.append(1)
+    reply = asyncio.run(ResearchModelGateway(client).complete(role="technical", messages=[], tools=[], schema={},
+        max_output_tokens=2048, timeout=10, before_attempt=permit))
+    assert len(permits) == 2 and len(sent_kwargs) == 2
+    assert "response_format" in sent_kwargs[0] and "response_format" not in sent_kwargs[1]
+    assert reply.model == "actual-model" and reply.usage == {"input_tokens": 7, "output_tokens": 3}
+
+
+@pytest.mark.parametrize('managed_output', [True, False])
+def test_gateway_allows_provider_managed_output_and_negotiates_recovery_capacity(managed_output):
+    import httpx
+    from openai import BadRequestError
+    from src.modules.research.orchestration.gateway import ResearchModelGateway
+    sent, options, permits = [], [], []
+    response = SimpleNamespace(model='provider-model', usage=None, choices=[SimpleNamespace(
+        finish_reason='stop', message=SimpleNamespace(content='{}', tool_calls=[]))])
+    request = httpx.Request('POST', 'http://test')
+
+    async def create(**kwargs):
+        sent.append(kwargs)
+        if 'max_tokens' in kwargs:
+            raise BadRequestError('max_tokens is unsupported; use max_completion_tokens',
+                response=httpx.Response(400, request=request), body=None)
+        if kwargs.get('max_completion_tokens', 0) > 16384:
+            raise BadRequestError('max_completion_tokens must be in [1, 16384]',
+                response=httpx.Response(400, request=request), body=None)
+        return response
+
+    sdk = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    def with_options(**kwargs):
+        options.append(kwargs)
+        return sdk
+    client = SimpleNamespace(model='provider-model', client=SimpleNamespace(with_options=with_options))
+    async def permit():
+        permits.append(1)
+    reply = asyncio.run(ResearchModelGateway(client).complete(role='technical', messages=[], tools=[],
+        schema={}, max_output_tokens=None if managed_output else 32768, timeout=None, before_attempt=permit))
+    assert reply.model == 'provider-model'
+    assert all(o == {'max_retries': 0} for o in options)
+    assert len(permits) == len(sent) == (1 if managed_output else 3)
+    if managed_output:
+        assert 'max_tokens' not in sent[0] and 'max_completion_tokens' not in sent[0]
+    else:
+        assert sent[-1]['max_completion_tokens'] == 16384
+
+
+@pytest.mark.parametrize('agent_cls', [DailyReportAgent, PremarketOutlookAgent, IntradayMonitorAgent])
+def test_existing_low_caps_and_a_truncated_reply_do_not_prevent_publication(host, monkeypatch, agent_cls):
+    from src.platform.runtime.config import StockConfig
+    engine, _ = host
+    class TruncatedOnce(scripts.Model):
+        async def complete(self, *, role, **kwargs):
+            reply = await super().complete(role=role, **kwargs)
+            if role == 'technical' and self.calls[role] == 1:
+                reply.content = '{"summary":'
+                reply.finish_reason = 'length'
+            return reply
+    model, agent = TruncatedOnce(), agent_cls()
+    monkeypatch.setattr(service, 'ResearchModelGateway', lambda client: model)
+    configure(engine, agent.name, budget_enabled=False, max_attempts=1, max_total_tokens=1000,
+        max_input_chars=1000, max_output_tokens=128, max_tools=0, deadline_seconds=.0001)
+    monkeypatch.setattr(agent, 'collect', collected)
+    context = make_context(keys=((MarketCode.CN, '601238'), (MarketCode.CN, '601127')))
+    result = asyncio.run(agent.run(context))
+    assert result.raw_data['completion'] == 'complete', result.content
+    assert len(result.raw_data['suggestions']) == 2 and model.calls['technical'] == 2
+    context.notifier.notify_with_result.assert_not_awaited()
+    with Session(engine) as db:
+        assert len(db.scalars(select(StockSuggestion)).all()) == 2
+        assert len(db.scalars(select(AgentPredictionOutcome)).all()) == 4
+        assert len(db.scalars(select(AnalysisHistory)).all()) == 1
+        assert db.scalars(select(ResearchRun)).one().payload['completion'] == 'complete'
 
 
 def test_bullish_buy_survives_review_and_zero_cash_through_storage_and_readback(host, monkeypatch):
@@ -293,9 +406,11 @@ def test_incomplete_research_keeps_history_but_never_publishes_fake_watch_predic
     monkeypatch.setattr(agent, "collect", collected)
     monkeypatch.setattr(service, "ResearchModelGateway", lambda client: scripts.DirectionalModel(reject=after_strategy))
     result = asyncio.run(agent.run(make_context()))
-    assert result.raw_data["completion"] == ("risk_rejected" if after_strategy else "budget_exhausted")
+    assert result.raw_data["completion"] == "degraded"
+    assert result.raw_data["research_report"]["runtime"]["group_failures"] == {
+        "CN:600519": "risk_rejected" if after_strategy else "budget_exhausted"}
     assert not result.raw_data["suggestions"]
-    assert "研究未完成" in result.content
+    assert "已交付降级报告" in result.content and "行情：100.00" in result.content
     if after_strategy:
         assert result.raw_data["drafts"][0]["outlook"] == "bullish"
     else:
@@ -306,6 +421,37 @@ def test_incomplete_research_keeps_history_but_never_publishes_fake_watch_predic
         assert not db.scalars(select(AgentPredictionOutcome)).all()
         assert len(db.scalars(select(AnalysisHistory)).all()) == 1
         assert db.scalars(select(ResearchRun)).one().payload["completion"] != "complete"
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_risk_notes_violation_preserves_publication_gate(host, monkeypatch, persistent):
+    import json
+    engine, _ = host
+    class RiskNotes(scripts.Model):
+        async def complete(self, *, role, **kwargs):
+            reply = await super().complete(role=role, **kwargs)
+            if role == "risk" and (persistent or self.calls[role] == 1):
+                report = json.loads(reply.content)
+                report["session_notes"] = [{"stock_key": "CN:600519", "summary": "Forbidden risk note",
+                    "evidence_ids": self.payloads[-1][1]["plan"][0]["evidence_ids"]}]
+                reply.content = json.dumps(report)
+            return reply
+    model, agent = RiskNotes(), PremarketOutlookAgent()
+    monkeypatch.setattr(service, "ResearchModelGateway", lambda client: model)
+    configure(engine, agent.name)
+    monkeypatch.setattr(agent, "collect", collected)
+    result = asyncio.run(agent.run(make_context()))
+    assert model.calls["risk"] == 2 and model.calls["decision"] == 0
+    assert result.raw_data["completion"] == ("degraded" if persistent else "complete")
+    with Session(engine) as db:
+        assert len(db.scalars(select(AnalysisHistory)).all()) == 1
+        assert len(db.scalars(select(StockSuggestion)).all()) == (0 if persistent else 1)
+        assert len(db.scalars(select(AgentPredictionOutcome)).all()) == (0 if persistent else 2)
+        run = db.scalars(select(ResearchRun)).one()
+        assert run.progress["risk"]["status"] == ("failed" if persistent else "done")
+        assert ("已交付降级报告" in result.content) == persistent
+        if not persistent:
+            assert run.progress["decision"]["kind"] == "rule"
 
 
 def test_english_report_distinguishes_market_view_from_account_execution(host, monkeypatch):
@@ -323,20 +469,18 @@ def test_english_report_distinguishes_market_view_from_account_execution(host, m
 
 
 @pytest.mark.parametrize("agent_cls", [PremarketOutlookAgent, DailyReportAgent])
-def test_batch_research_reads_all_targets_with_three_tools_and_one_portfolio_decision(host, monkeypatch, agent_cls):
+def test_batch_research_supplies_fixed_evidence_and_finalizes_without_tools(host, monkeypatch, agent_cls):
     import json
-    from pan_investment_research import ModelReply
     engine, _ = host
 
     class BatchModel(scripts.Model):
-        async def complete(self, *, role, messages, before_attempt, **kwargs):
-            if role in {"technical", "flow", "events"} and not self.calls[role]:
-                await before_attempt()
-                self.calls[role] += 1
-                keys = [s["key"] for s in json.loads(messages[1]["content"])["input"]["securities"]]
-                return ModelReply("", "script", tool_calls=[{"id": role, "type": "function", "function": {
-                    "name": f"read_{role}_details", "arguments": json.dumps({"stock_keys": keys})}}])
-            return await super().complete(role=role, messages=messages, before_attempt=before_attempt, **kwargs)
+        async def complete(self, *, role, messages, tools, **kwargs):
+            assert tools == []
+            if role in {"technical", "flow", "events"}:
+                data = json.loads(messages[1]["content"])["input"]
+                assert {item["stock_key"] for item in data["evidence"] if item["domain"] == role} == {
+                    stock["key"] for stock in data["securities"]}
+            return await super().complete(role=role, messages=messages, **kwargs)
 
     model, agent = BatchModel(), agent_cls()
     monkeypatch.setattr(service, "ResearchModelGateway", lambda client: model)
@@ -346,8 +490,9 @@ def test_batch_research_reads_all_targets_with_three_tools_and_one_portfolio_dec
     result = asyncio.run(agent.run(context))
     assert result.raw_data["completion"] == "complete", result.content
     assert set(result.raw_data["suggestions"]) == {"CN:600519", "CN:002594", "CN:300750"}
-    assert result.raw_data["usage"]["tools"] == 3
-    assert model.calls["strategy"] == model.calls["risk"] == model.calls["decision"] == 1
+    assert result.raw_data["usage"]["tools"] == 0
+    assert model.calls["strategy"] == model.calls["risk"] == 1
+    assert model.calls["decision"] == 0
     with Session(engine) as db:
         assert len(db.scalars(select(StockSuggestion)).all()) == 3
         assert len(db.scalars(select(AgentPredictionOutcome)).all()) == 6
@@ -358,6 +503,8 @@ def test_batch_details_rejects_an_entire_mixed_scope_request():
     from src.modules.research.orchestration.gateway import EvidenceTools
     data = scripts.prepared(("CN:600519", "US:600519"))
     tools = EvidenceTools(data.evidence)
+    schema = tools.scoped_schemas("technical", ["CN:600519"])[0]["function"]["parameters"]
+    assert schema["properties"]["stock_keys"]["items"]["enum"] == ["CN:600519"]
     found = asyncio.run(tools.execute("read_technical_details", {"stock_keys": ["CN:600519", "US:600519"]},
         stock_keys=["CN:600519", "US:600519"]))
     assert {e.stock_key for e in found} == {"CN:600519", "US:600519"}
@@ -372,8 +519,8 @@ def test_multi_target_default_capacities_preserve_explicit_global_limits():
     sized = service.scope_policy(default, {}, 3)
     assert sized.max_attempts == default.max_attempts  # Share roles within the group.
     assert sized.max_tools == default.max_tools  # Batch reads, not a per-stock tool loop.
-    assert sized.max_output_tokens > default.max_output_tokens
-    assert sized.max_input_chars > default.max_input_chars
+    assert sized.max_output_tokens >= default.max_output_tokens  # Base already sits at the cap.
+    assert sized.max_input_chars >= default.max_input_chars  # Base already sits at the cap.
     assert sized.max_total_tokens > default.max_total_tokens
     caps = {"max_total_tokens": 9000, "max_input_chars": 1000, "max_output_tokens": 128, "max_tools": 0}
     _, explicit = service.validate_config(caps, "daily_report")
@@ -418,11 +565,12 @@ def test_prior_plan_is_same_market_day_before_cutoff_and_excludes_account_prose(
     from datetime import timedelta
     from src.modules.research.orchestration.evidence import prior_plan
     engine, _ = host
-    now = datetime.now(timezone.utc)
+    now = datetime(2026, 11, 25, 7, 30, tzinfo=timezone.utc)
+    premarket = datetime(2026, 11, 25, 1, 10, tzinfo=timezone.utc)
     day = now.astimezone(__import__('zoneinfo').ZoneInfo('Asia/Shanghai')).date().isoformat()
     with Session(engine) as db, db.begin():
         db.add(AnalysisHistory(agent_name='premarket_outlook', stock_symbol='*', analysis_date=day,
-            content='PRIVATE_CASH_PROSE', created_at=now - timedelta(hours=1), updated_at=now - timedelta(hours=1), raw_data={
+            content='PRIVATE_CASH_PROSE', created_at=premarket, updated_at=premarket, raw_data={
                 'suggestions': {'CN:600519': {'outlook': 'bullish', 'action': 'buy', 'reason': 'PRIVATE_CASH_PROSE',
                     'execution_constraints': ['insufficient_funds'], 'triggers': ['Break resistance'], 'invalidations': ['Break support']}}}))
     result = asyncio.run(prior_plan('CN:600519', now, 'Asia/Shanghai'))

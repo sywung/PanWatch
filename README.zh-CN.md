@@ -1,10 +1,12 @@
 <h1 align="center">盯盘侠 PanWatch — 自托管 AI 盯盘助手</h1>
 
-[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文（台股版）](README.zh-TW.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文（台股版）](README.zh-TW.md) | [日本語](README.ja.md)
 
 <p align="center">
   管理 A 股、港股和美股持仓，监控行情与提醒，并通过 <a href="https://github.com/TauricResearch/TradingAgents">TradingAgents</a> 进行深度分析。自托管部署，可接入你选择的 OpenAI 兼容服务商或 Ollama 本地模型。
 </p>
+
+> **PanWatch App 测试招募** · [iOS 加入 TestFlight](https://testflight.apple.com/join/9Dn9fx7A) · [Android 封闭测试报名](https://github.com/TNT-Likely/PanWatch/issues/307)
 
 <p align="center">
   <a href="#-功能一览">功能一览</a> · <a href="#核心功能">核心功能</a> · <a href="#快速开始">快速开始</a> · <a href="#详细说明">详细说明</a> · <a href="#支持项目">支持项目</a> · <a href="#贡献">参与贡献</a>
@@ -20,6 +22,26 @@
 ![盯盘侠 PanWatch · TradingAgents 深度分析演示](docs/screenshots/zh-CN/tradingagents-demo.gif)
 
 > 🧠 **持仓页点一下 → TradingAgents 9-Agent 投研团队接力分析 → 看多看空辩论 → 风控审查 → PM 决策书,3-5 分钟一条完整推理链,结论直推到你的 IM。**
+
+<details open>
+<summary>❤️ 赞助商</summary>
+
+<a href="https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch"><img src="./docs/sponsors/modelflare_banner_zh.png" alt="Modelflare" width="720"></a>
+
+感谢 **Modelflare** 赞助本项目！满血稳定不掺水，低成本享受全球 SOTA 模型。站点由美国 LLC 主体 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 等主流模型和常用兼容协议，还支持 40 多种图片和视频模型，支持大陆正规商务合作。指定 OpenAI 分组提供 **65% / 75% / 85% 每日缓存命中率保障**；单笔充值 **US$20 解锁 GPT 0.015x**，**US$50 解锁 Claude 0.03x**。[**专属链接注册**](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch)
+
+<table>
+  <tr>
+    <td><a href="https://88api.ai/sign-up?aff=W38W"><img src="./docs/sponsors/88api-logo.png" alt="88API" width="120"></a></td>
+    <td><a href="https://88api.ai/sign-up?aff=W38W"><b>88API Token 聚合平台</b></a><br><br>🧠 聚合 GPT、Claude、Gemini、Grok、DeepSeek、Kimi、GLM 等语言与编程模型；<br>🎨 图片模型：GPT-Image、Gemini、Grok 等；<br>🎬 视频模型：Seedance、Veo、MiniMax H3、Kling、Grok 等；<br>🎙️ 语音能力：Whisper、TTS 等。从文案、出图、改图，到视频生成与配音<br>🎁新用户注册送体验额度，可以检测模型能力。站内有人工客服值守！<br>👉香港正规企业运营 稳定供应 全绿满血 不降智 提供发票<br><br><a href="https://88api.ai/sign-up?aff=W38W"><b>立即注册 →</b></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><img src="./docs/sponsors/laojuelv-logo.png" alt="老倔驴" width="120"></a></td>
+    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>老倔驴 · 免五低佣开户</b></a><br><br>聚合十多家券商优惠费率，已帮助千人开户：<br>✅ 股票最低万 0.6<br>✅ ETF 玩家喜爱的YH：ETF 万 0.5 免五<br>✅ 两融利率最低破 2%，还有ETF专项 2.78%50 W即可。<br>✅ QMT 最低 5 万门槛，还有miniqmt能开<br>✅ 最终都是持牌券商经理对接开户<br>先比费率再开户，不花冤枉钱，费率常年随时更新欢迎收藏。<br><br><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>查看优惠费率 →</b></a></td>
+  </tr>
+</table>
+
+</details>
 
 ## 📸 功能一览
 
@@ -46,7 +68,7 @@
 
 | 能力 | 可以做什么 |
 |---|---|
-| **持仓管理** | 管理多个券商账户，查看持仓和盈亏，设置交易风格。 |
+| **持仓管理** | 管理多个券商账户，查看持仓和盈亏，设置交易风格；持仓数量支持小于 1 的碎股，最多 8 位小数。 |
 | **AI 投研** | 由技术、情绪、新闻、基本面分析进入看多看空辩论、风控审查和投资组合经理决策。 |
 | **定时 Agent** | 按已配置的周期，在对应市场交易日执行盘前、盘中和盘后工作流。 |
 | **价格提醒** | 用 AND / OR 组合条件，设置冷却时间、日上限、到期时间和通知渠道。 |
@@ -134,6 +156,25 @@ docker compose up -d --build
 
 </details>
 
+## 为移动版升级 PanWatch
+
+原生 App 通过 HTTPS 连接你的 PanWatch 服务。建议升级到 [PanWatch 0.24.2](https://github.com/TNT-Likely/PanWatch/releases/tag/0.24.2)，以使用移动通知收件箱、分账户持仓明细，以及基于服务端数据的对话。[0.23.0](https://github.com/TNT-Likely/PanWatch/releases/tag/0.23.0) 支持研判、持仓指标、价格盯盘和机会筛选。[0.21.0](https://github.com/TNT-Likely/PanWatch/releases/tag/0.21.0) 起支持基础移动连接。
+
+1. 备份现有数据卷或挂载目录，并继续把它挂载到 `/app/data`。
+2. 使用 Docker Compose 时，将现有服务的镜像改为 `sunxiao0721/panwatch:0.24.2`，再执行 `docker compose pull panwatch` 和 `docker compose up -d panwatch`。使用 `docker run` 时，拉取该镜像，用原有环境变量、端口及数据挂载重建容器。
+3. 登录 Web 核对持仓。在 App 重新检测原有 HTTPS 地址并用原账号登录，或点击 Web 通知铃铛左侧的手机按钮，生成二维码并批准这台手机。重新连接并批准所需权限，即可使用新开放的功能。
+
+移动对话会使用网页助手的模型配置。可在网页版 **设置 → AI** 中选择默认模型。
+
+### 参加移动版测试
+
+- **iOS** · [打开 TestFlight 邀请](https://testflight.apple.com/join/9Dn9fx7A)并安装 PanWatch。
+- **Android** · [在报名 Issue 申请加入](https://github.com/TNT-Likely/PanWatch/issues/307)。Google 账号将在 24 小时内加入名单。用同一账号[加入 Google Play 封闭测试](https://play.google.com/apps/testing/com.tntlikely.panwatch)后安装 PanWatch。
+
+升级服务后，点击 Web 通知铃铛左侧的手机按钮，也可以打开 **设置 → 连接手机**。用 PanWatch 扫描新生成的二维码，在 Web 批准连接，再核对 App 中的持仓。
+
+[反馈移动版测试问题](https://github.com/TNT-Likely/PanWatch/issues/new?template=mobile_beta_feedback.yml)时，请填写平台、App 和服务版本、复现步骤及错误提示。提交前请移除二维码、服务地址、凭据和真实持仓。
+
 ## 详细说明
 
 <details>
@@ -209,7 +250,7 @@ docker compose up -d --build
 <details>
 <summary>本地开发</summary>
 
-**环境要求**：Python 3.10+ / Node.js 24.14.0 / pnpm 9.15.9
+**环境要求**：Python 3.11+ / Node.js 24.14.0 / pnpm 9.15.9
 
 ```bash
 # 一键开发（推荐）
@@ -294,13 +335,3 @@ PanWatch 原作者为 [TNT-Likely](https://github.com/TNT-Likely/PanWatch)，你
 ## License
 
 [MIT](LICENSE)
-
-### LangGraph 多 Agent 投研
-
-盘前、盘中、收盘统一使用可独立安装的 [Pan Investment Research 包](packages/pan-investment-research/README.zh-CN.md)。在 Agent 页的「投研编排」选择经过校验的图模板、专家、论证策略与整轮预算。盘中使用确定性变化门控及精简专家／决策图，无变化不调用模型、不覆盖上次建议；盘前提供开盘情景，收盘提供走势归因与基于已提供盘前计划的复核。
-
-市场模型不接收账户现金，研究定稿后由必经规则节点核对账户与报价限制。v139 迁移将旧 legacy／shadow 执行模式统一切到新图，并保留设置与历史记录。三个旧时段 prompt 与文本解析器已删除；TradingAgents 深度分析继续独立运行。
-
-盘前和收盘一次分析所有绑定股票，按组共享专家，再统一进行组合策略、风控和定稿。证据详情支持多股票批量读取；默认上下文、输出和 token 容量随标的数量调整，显式配置的全局上限保持有效，时间与并发限制不随股票数增加。
-
-模型候选和只读证据工具共用显式的请求、token、并发和时间限制。未解决的异议或预算不足会标记研究未完成，仅保留已校验的策略草案；没有策略时不生成虚假的观望建议。完整研究的图产物、标准化建议、预测跟踪与交付声明在同一事务中保存，未完成研究不进入正式建议或预测统计。通知回执不明确时记录状态，不盲目重发。首期不启用跨进程图续跑及 outbox 自动恢复。研究结果不会下单，也不会推断已核验的购买力。

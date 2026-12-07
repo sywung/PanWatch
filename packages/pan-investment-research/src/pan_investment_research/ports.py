@@ -17,11 +17,12 @@ class ModelReply:
     tool_calls: list[dict] = field(default_factory=list)
     usage: dict[str, Any] = field(default_factory=dict)
     finish_reason: str = ""
+    response_items: list[dict] = field(default_factory=list)
 
 
 class ResearchModel(Protocol):
     async def complete(self, *, role: Role, messages: list[dict], tools: list[dict],
-                       schema: dict, max_output_tokens: int, timeout: float,
+                       schema: dict, max_output_tokens: int | None, timeout: float | None,
                        before_attempt: AttemptPermit) -> ModelReply: ...
 
 

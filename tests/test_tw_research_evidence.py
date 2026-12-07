@@ -46,7 +46,7 @@ def _agent(name, data_for):
 
 
 def _prepare(agent, context):
-    prepared, _details, _snapshots = asyncio.run(ev.prepare(agent, context, "run-tw"))
+    prepared, _snapshots = asyncio.run(ev.prepare(agent, context, "run-tw", deadline=float("inf"), group_size=10, concurrency=1))
     assert prepared is not None
     return prepared
 

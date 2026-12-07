@@ -152,9 +152,9 @@ def _portfolio(db, monkeypatch):
     db.commit()
 
     quotes = {
-        "2330": {"symbol": "2330", "current_price": 1000.0, "change_pct": 1.0, "prev_close": 990.0},
-        "AAPL": {"symbol": "AAPL", "current_price": 110.0, "change_pct": 1.0, "prev_close": 100.0},
-        "600519": {"symbol": "600519", "current_price": 1600.0, "change_pct": 1.0, "prev_close": 1500.0},
+        ("TW", "2330"): {"symbol": "2330", "current_price": 1000.0, "change_pct": 1.0, "prev_close": 990.0},
+        ("US", "AAPL"): {"symbol": "AAPL", "current_price": 110.0, "change_pct": 1.0, "prev_close": 100.0},
+        ("CN", "600519"): {"symbol": "600519", "current_price": 1600.0, "change_pct": 1.0, "prev_close": 1500.0},
     }
     monkeypatch.setattr(accounts, "_fetch_quotes_for_stocks", lambda stocks: quotes)
     _install_fetch(monkeypatch, {"USDTWD=X": 30.0, "HKDTWD=X": 4.0, "CNYTWD=X": 4.5})

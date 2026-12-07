@@ -26,6 +26,7 @@ from src.platform.marketdata import futures
 from src.platform.marketdata.quote_display import daily_quote_fields
 from src.platform.scheduling import trading_calendar
 from src.platform.scheduling.schedule_parser import parse_schedule
+from src.modules.market.watchlist import add_stock
 from src.modules.automation.scheduling_policy import request_scheduler_reload
 from src.modules.automation.agent_catalog import AGENT_KIND_WORKFLOW, infer_agent_kind
 from src.web.errors import api_error
@@ -282,18 +283,9 @@ def create_stock(stock: StockCreate, db: Session = Depends(get_db)):
         if futures.get_futures_product(data["symbol"]) is None:
             raise api_error(400, "unknown_futures", f"未知的期貨商品代碼：{data['symbol']}")
 
-    existing = db.query(Stock).filter(
-        Stock.symbol == data["symbol"], Stock.market == data["market"]
-    ).first()
-    if existing:
+    db_stock = add_stock(db, **data)
+    if db_stock is None:
         raise api_error(400, "stock_already_exists", f"股票 {data['symbol']} 已存在")
-
-    max_order = db.query(func.max(Stock.sort_order)).scalar() or 0
-    data["asset_type"] = infer_asset_type(data.get("name", ""), data.get("asset_type"))
-    db_stock = Stock(**data, sort_order=int(max_order) + 1)
-    db.add(db_stock)
-    db.commit()
-    db.refresh(db_stock)
     return _stock_to_response(db_stock, _agent_display_names(db, [db_stock]))
 
 

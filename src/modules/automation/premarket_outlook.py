@@ -40,7 +40,22 @@ class PremarketOutlookAgent(SessionResearchAgent):
             ",".join(symbols[:12]),
         )
 
-        # 2. 获取美股指数（隔夜表现）
+        builder = SignalPackBuilder()
+        sym_list = [(s.symbol, s.market, s.name) for s in context.watchlist]
+        packs = await builder.build_for_symbols(
+            symbols=sym_list,
+            include_news=True,
+            news_hours=72,
+            portfolio=context.portfolio,
+            include_technical=True,
+            include_capital_flow=True,
+            include_events=True,
+            events_days=7,
+        )
+        capture = getattr(context, "_research_capture", None)
+        if capture:
+            capture({"signal_packs": packs})
+
         us_indices = []
         try:
             items = await asyncio.to_thread(get_market_data().index_quotes, ["usDJI", "usIXIC", "usINX"])
@@ -50,11 +65,17 @@ class PremarketOutlookAgent(SessionResearchAgent):
                         "name": item.get("name") or item.get("symbol"),
                         "current": item.get("current_price"),
                         "change_pct": item.get("change_pct"),
+                        "market": "US",
+                        "quote_date": item.get("quote_date"),
+                        "source_timestamp": item.get("source_timestamp"),
                     }
                     )
         except Exception as e:
             logger.warning("[%s] 获取美股指数失败: %s", trace_id, e)
         logger.info("[%s] 隔夜指数采集完成: count=%s", trace_id, len(us_indices))
+
+        if capture:
+            capture({"us_indices": us_indices})
 
         # 台股与台指期都以加权/柜买指数为大盘背景
         tw_indices = []
@@ -68,19 +89,6 @@ class PremarketOutlookAgent(SessionResearchAgent):
             except Exception as e:
                 logger.warning("[%s] 获取台股指数失败: %s", trace_id, e)
 
-        # 3/4. SignalPack（技术面+持仓+新闻）
-        builder = SignalPackBuilder()
-        sym_list = [(s.symbol, s.market, s.name) for s in context.watchlist]
-        packs = await builder.build_for_symbols(
-            symbols=sym_list,
-            include_news=True,
-            news_hours=72,
-            portfolio=context.portfolio,
-            include_technical=True,
-            include_capital_flow=True,
-            include_events=True,
-            events_days=7,
-        )
         futures_symbols = [
             (item.symbol, packs[item.symbol].quote)
             for item in context.watchlist

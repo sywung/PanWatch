@@ -105,8 +105,8 @@ def test_portfolio_only_sums_today_for_open_markets(monkeypatch):
             monkeypatch.setattr(api.fx, "get_rate_to_base",
                                 lambda currency, refresh=True: 7.0 if currency == "USD" else 1.0)
             monkeypatch.setattr(api, "_fetch_quotes_for_stocks", lambda _: {
-                "600519": {"market": "CN", "current_price": 11, "prev_close": 10, "change_pct": 10},
-                "AAPL": {"market": "US", "current_price": 50, "prev_close": 40, "change_pct": 25},
+                ("CN", "600519"): {"market": "CN", "current_price": 11, "prev_close": 10, "change_pct": 10},
+                ("US", "AAPL"): {"market": "US", "current_price": 50, "prev_close": 40, "change_pct": 25},
             })
             result = api.get_portfolio_summary(db=db)
             rows = {p["market"]: p for p in result["accounts"][0]["positions"]}

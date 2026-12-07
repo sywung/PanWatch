@@ -1,6 +1,7 @@
 """默认市场改为 TW:禁止在业务代码里再写死 "CN" 默认值或三市场清单。
 
-例外:`src/platform/persistence/migrations.py`(历史数据迁移,旧资料确实是 CN 语义)。
+例外:`src/platform/persistence/migrations.py`(历史数据迁移,旧资料确实是 CN 语义)；
+`src/modules/mobile/`(上游手机 App 后端,目前只支援 CN/HK/US 与人民币,尚未移植台股)。
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from src.platform.marketdata import models
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOW = {"src/platform/persistence/migrations.py"}
+ALLOW_PREFIXES = ("src/modules/mobile/",)
 
 # 写死 "CN" 当默认/兜底的形态
 _DEFAULT_PATTERNS = [
@@ -33,7 +35,7 @@ def _py_files():
     files = [ROOT / "server.py", *sorted((ROOT / "src").rglob("*.py"))]
     for f in files:
         rel = f.relative_to(ROOT).as_posix()
-        if rel not in ALLOW:
+        if rel not in ALLOW and not rel.startswith(ALLOW_PREFIXES):
             yield rel, f.read_text(encoding="utf-8")
 
 

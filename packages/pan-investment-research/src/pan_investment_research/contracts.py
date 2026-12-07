@@ -50,6 +50,15 @@ class ResearchInput(Contract):
     portfolio: dict[str, Any] = Field(default_factory=dict)
     signals: list[ResearchSignal] = Field(default_factory=list)
 
+    def for_stocks(self, stocks: list[Security]) -> ResearchInput:
+        keys = {stock.key for stock in stocks}
+        return ResearchInput.model_validate({
+            **self.model_dump(exclude={"securities", "evidence", "signals"}),
+            "securities": stocks,
+            "evidence": [item for item in self.evidence if item.stock_key in keys or item.stock_key == "*"],
+            "signals": [signal for signal in self.signals if signal.stock_key in keys],
+        })
+
     @model_validator(mode="after")
     def validate_scope(self):
         keys = [s.key for s in self.securities]
@@ -138,15 +147,18 @@ class Artifact(Contract):
 class ResearchResult(Contract):
     run_id: str
     status: Literal["ready", "review", "skipped"]
-    completion: Literal["complete", "skipped", "timeout", "budget_exhausted", "validation_failed", "risk_rejected"] = "complete"
+    completion: Literal["complete", "skipped", "timeout", "budget_exhausted", "validation_failed",
+                        "risk_rejected", "degraded", "data_unavailable"] = "complete"
     graph: Literal["research", "intraday_fast"] = "research"
     recommendations: list[Recommendation]
     artifacts: list[Artifact]
     reason: str = ""
+    group_failures: dict[str, str] = Field(default_factory=dict)
     usage: dict[str, Any] = Field(default_factory=dict)
 
 
 class ResearchPolicy(Contract):
+    budget_enabled: bool = False
     profile: Literal["postmarket", "premarket", "intraday"] = "postmarket"
     graph: Literal["research", "intraday_fast"] = "research"
     specialists: list[Literal["technical", "flow", "events"]] = Field(default_factory=lambda: ["technical", "flow", "events"], min_length=1)
@@ -154,14 +166,15 @@ class ResearchPolicy(Contract):
     debate: bool = True
     debate_on: Literal["always", "material"] = "always"
     max_feedback: int = Field(default=1, ge=0, le=2)
+    feedback_scope: Literal["research_and_plan", "plan_only"] = "research_and_plan"
     max_attempts: int = Field(default=18, ge=1, le=100)
     max_tools: int = Field(default=6, ge=0, le=30)
     max_tool_rounds: int = Field(default=1, ge=0, le=2)
     concurrency: int = Field(default=3, ge=1, le=6)
-    deadline_seconds: float = Field(default=180, gt=0, le=600)
-    max_output_tokens: int = Field(default=4096, ge=128, le=8000)
-    max_input_chars: int = Field(default=60000, ge=1000, le=250000)
-    max_total_tokens: int = Field(default=250000, ge=1000, le=1000000)
+    deadline_seconds: float = Field(default=600, gt=0, le=600)
+    max_output_tokens: int = Field(default=16000, ge=128)
+    max_input_chars: int = Field(default=250000, ge=1000, le=250000)
+    max_total_tokens: int = Field(default=800000, ge=1000, le=1000000)
     max_group_size: int = Field(default=8, ge=1, le=30)
 
     @model_validator(mode="after")

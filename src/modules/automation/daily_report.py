@@ -49,6 +49,8 @@ class DailyReportAgent(SessionResearchAgent):
                 volume=item["volume"],
                 turnover=item["turnover"],
                 timestamp=datetime.now(),
+                quote_date=item.get("quote_date"),
+                source_timestamp=item.get("source_timestamp"),
             )
             for item in items
         ]
@@ -65,13 +67,6 @@ class DailyReportAgent(SessionResearchAgent):
                 seen.add(s.market)
                 markets.append(s.market)
 
-        for market_code in markets:
-            try:
-                indices = await self._fetch_index_for_market(market_code)
-                all_indices.extend(indices)
-            except Exception as e:
-                logger.warning(f"获取 {market_code.value} 指数失败: {e}")
-
         builder = SignalPackBuilder()
         sym_list = [(s.symbol, s.market, s.name) for s in context.watchlist]
         packs = await builder.build_for_symbols(
@@ -84,6 +79,18 @@ class DailyReportAgent(SessionResearchAgent):
             include_events=True,
             events_days=7,
         )
+        capture = getattr(context, "_research_capture", None)
+        if capture:
+            capture({"signal_packs": packs})
+
+        for market_code in markets:
+            try:
+                indices = await self._fetch_index_for_market(market_code)
+                all_indices.extend(indices)
+            except Exception as e:
+                logger.warning(f"获取 {market_code.value} 指数失败: {e}")
+        if capture:
+            capture({"indices": all_indices})
         futures_symbols = [
             (item.symbol, packs[item.symbol].quote)
             for item in context.watchlist
@@ -115,7 +122,7 @@ class DailyReportAgent(SessionResearchAgent):
             persist_snapshot=not getattr(context, "_research_collect", False),
         )
 
-        if not all_indices and not any(p.quote for p in packs.values()):
+        if not getattr(context, "_research_collect", False) and not all_indices and not any(p.quote for p in packs.values()):
             raise RuntimeError("数据采集失败：未获取到任何行情数据，请检查网络连接")
 
         return {

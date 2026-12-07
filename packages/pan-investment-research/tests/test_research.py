@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from pan_investment_research import (
-    Evidence, InvestmentResearch, ModelReply, ResearchInput, ResearchPolicy, Security,
+    Evidence, InvestmentResearch, ModelReply, ResearchInput, ResearchPolicy, ResearchSignal, Security,
 )
 from pan_investment_research.budget import Budget, BudgetExceeded
 
@@ -214,7 +214,7 @@ def test_multi_stock_coverage_uses_one_bounded_repair_without_publishing_a_parti
 
 
 def test_exhausted_budget_never_turns_unreviewed_plan_into_ready():
-    result = run(policy=ResearchPolicy(max_attempts=5))
+    result = run(policy=ResearchPolicy(budget_enabled=True, max_attempts=5))
     assert result.status == "review"
     assert result.usage["attempts"] <= 5
     assert all(r.review_required for r in result.recommendations)
@@ -229,11 +229,74 @@ def test_feedback_budget_is_shared_across_research_and_risk():
 def test_multi_group_and_same_symbol_in_different_markets():
     data = prepared(("CN:SAME", "US:SAME"))
     model = Model()
-    result = run(model, data, ResearchPolicy(max_group_size=1, max_attempts=28, max_total_tokens=200000))
+    result = run(model, data, ResearchPolicy(max_group_size=1, max_attempts=28, max_output_tokens=4096, max_total_tokens=200000))
     assert result.status == "ready", result.reason
     assert len(result.recommendations) == 2
     assert model.calls["strategy"] == model.calls["risk"] == model.calls["decision"] == 1
     assert result.usage["attempts"] == 15
+
+
+def with_signals(data):
+    return data.model_copy(update={"signals": [
+        ResearchSignal(stock_key=s.key, domain="technical", reasons=["breakout"], observed_at=data.as_of, material=True)
+        for s in data.securities]})
+
+
+def test_multi_group_scopes_signals_to_their_group():
+    data = with_signals(prepared(("CN:SAME", "US:SAME")))
+    model = Model()
+    result = run(model, data, ResearchPolicy(max_group_size=1, max_attempts=28, max_output_tokens=4096, max_total_tokens=200000))
+    assert result.status == "ready", result.reason
+    assert len(result.recommendations) == 2
+
+
+def test_multi_group_evidence_request_scopes_signals_to_their_group():
+    class GroupIssue(Model):
+        async def complete(self, *, role, **kwargs):
+            reply = await super().complete(role=role, **kwargs)
+            if role == "risk" and self.calls[role] == 1:
+                body = json.loads(reply.content)
+                body["issues"][0]["stock_key"] = "*"
+                reply.content = json.dumps(body)
+            return reply
+    data = with_signals(prepared(("CN:SAME", "US:SAME")))
+    model = GroupIssue(risk_feedback="evidence_needed")
+    result = run(model, data, ResearchPolicy(max_group_size=1, max_attempts=60, max_output_tokens=4096, max_total_tokens=1000000))
+    assert result.completion == "complete", result.reason
+    assert len(result.recommendations) == 2
+
+
+class DoubleFaultModel(Model):
+    """Four different roles each fail their first report; per-role repair must save every one."""
+
+    async def complete(self, *, role, messages, before_attempt, **kwargs):
+        reply = await super().complete(role=role, messages=messages, before_attempt=before_attempt, **kwargs)
+        if role in {"technical", "events", "manager", "decision"} and self.calls[role] == 1:
+            reply.content = "not-json-at-all"
+        return reply
+
+
+class FencedManagerModel(Model):
+    async def complete(self, *, role, messages, before_attempt, **kwargs):
+        reply = await super().complete(role=role, messages=messages, before_attempt=before_attempt, **kwargs)
+        if role == "manager" and self.calls["manager"] == 1:
+            reply.content = "```json\n" + reply.content + "\n```"
+        return reply
+
+
+def test_repair_budget_is_per_role_not_per_run():
+    model = DoubleFaultModel()
+    result = run(model)
+    assert result.status == "ready", result.reason
+    assert model.calls["technical"] == 2 and model.calls["events"] == 2
+    assert model.calls["manager"] == 2 and model.calls["decision"] == 2
+
+
+def test_fenced_json_report_is_parsed_without_spending_the_repair():
+    model = FencedManagerModel()
+    result = run(model)
+    assert result.status == "ready", result.reason
+    assert model.calls["manager"] == 1
 
 
 def test_independent_concurrent_runs_share_no_messages_or_budget():
@@ -261,7 +324,7 @@ def test_future_evidence_and_duplicate_security_are_rejected():
 
 def test_atomic_budget_does_not_oversubscribe_parallel_attempts():
     async def exercise():
-        budget = Budget(ResearchPolicy(max_attempts=3))
+        budget = Budget(ResearchPolicy(budget_enabled=True, max_attempts=3))
         outcomes = await asyncio.gather(*(budget.attempt() for _ in range(10)), return_exceptions=True)
         assert budget.attempts == 3
         assert sum(isinstance(x, BudgetExceeded) for x in outcomes) == 7
@@ -269,7 +332,7 @@ def test_atomic_budget_does_not_oversubscribe_parallel_attempts():
 
 
 def test_tiny_token_budget_stops_before_provider_send():
-    result = run(policy=ResearchPolicy(max_total_tokens=1000))
+    result = run(policy=ResearchPolicy(budget_enabled=True, max_total_tokens=1000))
     assert result.status == "review"
     assert result.usage["attempts"] == 0
 
@@ -287,11 +350,61 @@ def test_output_truncation_is_budget_review_without_wasting_format_repair():
         async def complete(self, *, before_attempt, **kwargs):
             await before_attempt()
             return ModelReply("", "script", usage={"output_tokens": 4096}, finish_reason="length")
-    result = run(Truncated(), policy=ResearchPolicy(specialists=["technical"], debate=False))
+    result = run(Truncated(), policy=ResearchPolicy(budget_enabled=True, specialists=["technical"], debate=False))
     assert result.status == "review"
     assert result.usage["attempts"] == 1
     assert result.usage["output_tokens"] == 4096
     assert "output exhausted" in result.reason
+
+
+@pytest.mark.parametrize("role", ["technical", "strategy", "risk", "decision"])
+def test_unlimited_research_recovers_truncated_roles_and_accounts_for_every_reply(role):
+    class TruncatedOnce(Model):
+        def __init__(self):
+            super().__init__()
+            self.limits = []
+
+        async def complete(self, *, role: str, **kwargs):
+            if role == target:
+                self.limits.append(kwargs["max_output_tokens"])
+            reply = await super().complete(role=role, **kwargs)
+            if role == target and self.calls[role] == 1:
+                reply.content = '{"summary":'
+                reply.finish_reason = "length"
+            return reply
+
+    target = role
+    model = TruncatedOnce()
+    result = run(model)
+    assert result.completion == "complete", result.reason
+    assert model.limits == [None, 32768]
+    assert result.usage["attempts"] == 10 and result.usage["output_tokens"] == 50
+    assert len(result.recommendations) == 1
+
+
+def test_provider_truncation_recovery_converges_without_publishing_partial_json():
+    class AlwaysTruncated(Model):
+        async def complete(self, *, before_attempt, **kwargs):
+            await before_attempt()
+            return ModelReply('{"summary":', "script", usage={"output_tokens": 16000}, finish_reason="length")
+
+    result = run(AlwaysTruncated(), policy=ResearchPolicy(specialists=["technical"], debate=False))
+    assert result.completion == "budget_exhausted" and not result.recommendations
+    assert result.usage["attempts"] == 3 and result.usage["output_tokens"] == 48000
+    assert "automatic recovery" in result.reason
+
+
+def test_disabled_budgets_ignore_old_caps_but_keep_usage_and_execution_checks():
+    policy = ResearchPolicy(max_attempts=1, max_total_tokens=1000, max_input_chars=1000,
+        max_output_tokens=128, max_tools=0, deadline_seconds=.0001)
+    data = prepared()
+    tools = Tools(data)
+    result = run(Model(tools=True), data, policy, tools)
+    assert result.completion == "complete", result.reason
+    assert result.usage["attempts"] == 10 and result.usage["tools"] == 1
+    assert any(a.role == "execution" for a in result.artifacts)
+    assert result.usage["input_tokens"] == 90 and result.usage["output_tokens"] == 45
+    assert result.usage["unknown_usage"] == 1
 
 
 def test_roles_only_receive_schema_fields_they_can_author():
@@ -366,7 +479,7 @@ def test_deadline_review_always_explains_why_research_stopped():
         async def complete(self, *, before_attempt, **kwargs):
             await before_attempt()
             await asyncio.sleep(.1)
-    result = run(Slow(), policy=ResearchPolicy(deadline_seconds=.01, specialists=["technical"], debate=False))
+    result = run(Slow(), policy=ResearchPolicy(budget_enabled=True, deadline_seconds=.01, specialists=["technical"], debate=False))
     assert result.status == "review" and "deadline" in result.reason.lower()
     assert all(r.reason and r.review_required for r in result.recommendations)
 
@@ -441,11 +554,11 @@ def test_timeout_after_strategy_keeps_its_view_but_cannot_publish_a_plan():
             if role == "risk":
                 await asyncio.sleep(.2)
             return await super().complete(role=role, **kwargs)
-    result = run(SlowRisk(), policy=ResearchPolicy(deadline_seconds=.05))
+    result = run(SlowRisk(), policy=ResearchPolicy(budget_enabled=True, deadline_seconds=.05))
     assert result.completion == "timeout" and result.status == "review"
     assert result.recommendations[0].action == "buy"
     assert result.recommendations[0].execution_status == "blocked"
-    early = run(policy=ResearchPolicy(max_attempts=1))
+    early = run(policy=ResearchPolicy(budget_enabled=True, max_attempts=1))
     assert early.completion == "budget_exhausted" and early.recommendations == []
 
 

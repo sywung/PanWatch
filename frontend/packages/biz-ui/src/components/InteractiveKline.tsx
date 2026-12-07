@@ -18,18 +18,25 @@ import {
 } from '../lib/indicators'
 import { applySeriesMarkers, buildChanOverlay, chanPointLabel, densifyLine, type ChanLevel } from '@panwatch/biz-ui/chan-overlay'
 import {
+  alignedSeriesData,
   crosshairDateKey,
   decideKlineExpansion,
+  DEFAULT_PANE_HEIGHTS,
   doubledKlineRequestDays,
   isIntradayInterval,
   klineRequestUrl,
   MAX_KLINE_DAYS,
+  PANE_HEIGHT_STORAGE_KEY,
   parseKlineTime,
+  parsePaneHeights,
   shiftLogicalRange,
   visibleHighLow,
   type KlineInterval,
   type LogicalRange,
+  type PaneHeights,
+  type PaneKey,
 } from './interactive-kline-utils'
+import { createPaneResizer } from './kline-pane-resizer'
 import KlineDrawingToolbar from './KlineDrawingToolbar'
 import { useKlineDrawingController } from './use-kline-drawing-controller'
 import { panePointFromClick } from './kline-drawings'
@@ -162,6 +169,25 @@ function computeRsi(closes: number[], period = 6): Array<number | null> {
   return out
 }
 
+/** Shared right price-scale width so every pane's plot area spans the same x range. */
+const MIN_PRICE_SCALE_WIDTH = 72
+
+function readPaneHeights(): PaneHeights {
+  try {
+    return parsePaneHeights(window.localStorage.getItem(PANE_HEIGHT_STORAGE_KEY))
+  } catch {
+    return { ...DEFAULT_PANE_HEIGHTS }
+  }
+}
+
+function savePaneHeights(heights: PaneHeights) {
+  try {
+    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEY, JSON.stringify(heights))
+  } catch {
+    // Heights still apply for this session when storage is unavailable.
+  }
+}
+
 function getLW() {
   return (window as any)?.LightweightCharts || null
 }
@@ -230,6 +256,8 @@ export default function InteractiveKline(props: {
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const panesRef = useRef<HTMLDivElement | null>(null)
+  const mainResizeRef = useRef<HTMLDivElement | null>(null)
+  const paneHeightsRef = useRef<PaneHeights>(readPaneHeights())
   const chanCacheRef = useRef<Record<string, ChanResponse>>({})
   const loadGenerationRef = useRef(0)
   const loadingRef = useRef(false)
@@ -437,15 +465,37 @@ export default function InteractiveKline(props: {
     const intraday = isIntradayInterval(interval)
     const defaultBars = intraday ? 120 : interval === '1d' ? 100 : interval === '1w' ? 78 : 72
     const defaultSpacing = interval === '1d' ? 8.5 : 10
+    const heights = paneHeightsRef.current
+    const resizerCleanups: Array<() => void> = []
+    const attachResizer = (key: PaneKey, parent: HTMLElement, apply: (height: number) => void) => {
+      const resizer = createPaneResizer({
+        label: tr('resizePane'),
+        getHeight: () => paneHeightsRef.current[key],
+        onResize: apply,
+        onCommit: height => {
+          paneHeightsRef.current = { ...paneHeightsRef.current, [key]: height }
+          savePaneHeights(paneHeightsRef.current)
+        },
+        onReset: () => {
+          const height = DEFAULT_PANE_HEIGHTS[key]
+          apply(height)
+          paneHeightsRef.current = { ...paneHeightsRef.current, [key]: height }
+          savePaneHeights(paneHeightsRef.current)
+        },
+      })
+      parent.appendChild(resizer.element)
+      resizerCleanups.push(resizer.cleanup)
+    }
+    container.style.height = `${heights.main}px`
     const chart = LW.createChart(container, {
       width: container.clientWidth,
-      height: 380,
+      height: heights.main,
       layout: {
         background: { color: `hsl(${bg})` },
         textColor: `hsl(${fg} / 0.85)`,
         attributionLogo: false,
       },
-      rightPriceScale: { borderVisible: false },
+      rightPriceScale: { borderVisible: false, minimumWidth: MIN_PRICE_SCALE_WIDTH },
       timeScale: {
         borderVisible: false,
         fixRightEdge: true,
@@ -546,9 +596,23 @@ export default function InteractiveKline(props: {
       applySeriesMarkers(candleSeries, LW, overlay.markers)
     }
 
-    const subCharts: any[] = []
-    const createPane = (title: string, height: number, margins?: { top: number; bottom: number }) => {
+    if (mainResizeRef.current) {
+      mainResizeRef.current.innerHTML = ''
+      attachResizer('main', mainResizeRef.current, height => {
+        container.style.height = `${height}px`
+        chart.applyOptions({ height })
+      })
+    }
+
+    type SubPane = { chart: any; plot: HTMLElement; crosshair?: { series: any; values: Array<number | null> } }
+    const subCharts: SubPane[] = []
+    const linkCrosshair = (subChart: any, crosshairSeries: any, values: Array<number | null>) => {
+      const item = subCharts.find(entry => entry.chart === subChart)
+      if (item) item.crosshair = { series: crosshairSeries, values }
+    }
+    const createPane = (key: PaneKey, title: string, margins?: { top: number; bottom: number }) => {
       if (!panesEl) return null
+      const height = heights[key]
       const pane = document.createElement('section')
       pane.className = 'overflow-hidden rounded-xl border border-border/50'
       const heading = document.createElement('div')
@@ -557,8 +621,10 @@ export default function InteractiveKline(props: {
       const plot = document.createElement('div')
       plot.className = 'w-full'
       plot.style.height = `${height}px`
+      const paneWrap = document.createElement('div')
+      paneWrap.append(pane)
       pane.append(heading, plot)
-      panesEl.appendChild(pane)
+      panesEl.appendChild(paneWrap)
       const subChart = LW.createChart(plot, {
         width: plot.clientWidth,
         height,
@@ -567,8 +633,17 @@ export default function InteractiveKline(props: {
           textColor: `hsl(${fg} / 0.75)`,
           attributionLogo: false,
         },
-        rightPriceScale: { borderVisible: false, ...(margins ? { scaleMargins: margins } : {}) },
-        timeScale: { borderVisible: false, visible: false },
+        rightPriceScale: { borderVisible: false, minimumWidth: MIN_PRICE_SCALE_WIDTH, ...(margins ? { scaleMargins: margins } : {}) },
+        timeScale: {
+          borderVisible: false,
+          visible: false,
+          fixRightEdge: true,
+          rightOffset: 1,
+          barSpacing: defaultSpacing,
+          minBarSpacing: 1,
+        },
+        handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: false } },
+        handleScroll: { mouseWheel: false, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
         grid: {
           vertLines: { color: 'rgba(148, 163, 184, 0.08)' },
           horzLines: { color: 'rgba(148, 163, 184, 0.08)' },
@@ -576,50 +651,48 @@ export default function InteractiveKline(props: {
         crosshair: { mode: 0 },
       })
       subCharts.push({ chart: subChart, plot })
+      attachResizer(key, paneWrap, nextHeight => {
+        plot.style.height = `${nextHeight}px`
+        subChart.applyOptions({ height: nextHeight })
+      })
       return subChart
     }
-    const lineData = (values: Array<number | null>) => series.klines
-      .map((k, i) => values[i] == null ? null : { time: parseKlineTime(k.date, interval) as any, value: values[i] as number })
-      .filter(Boolean)
+    // Every pane gets one point per bar (whitespace where empty) so logical indices match the main chart.
+    const barTimes = series.klines.map(k => parseKlineTime(k.date, interval) as any)
+    const lineData = (values: Array<number | null>) => alignedSeriesData(barTimes, values)
 
     if (indicators.macd) {
-      const macdChart = createPane(tr('macd'), 150)
+      const macdChart = createPane('macd', tr('macd'))
       if (macdChart) {
       const macdLine = addLine(macdChart, LW, { color: 'rgba(99, 102, 241, 0.85)', lineWidth: 2 })
       const sigLine = addLine(macdChart, LW, { color: 'rgba(14, 165, 233, 0.85)', lineWidth: 2 })
       const hist = addHistogram(macdChart, LW, {
         priceFormat: { type: 'price', precision: 3, minMove: 0.001 },
       })
-      const histData = series.klines
-        .map((k, i) => {
-          const v = series.macd.hist[i]
-          if (v == null) return null
-          return {
-            time: parseKlineTime(k.date, interval) as any,
-            value: v,
-            color: marketColorWithAlpha(v > 0 ? palette.up.bright : v < 0 ? palette.down.bright : palette.flat, 0.35),
-          }
-        })
-        .filter(Boolean)
+      const histData = alignedSeriesData(barTimes, series.macd.hist, v => ({
+        color: marketColorWithAlpha(v > 0 ? palette.up.bright : v < 0 ? palette.down.bright : palette.flat, 0.35),
+      }))
 
       macdLine.setData(lineData(series.macd.macd) as any)
       sigLine.setData(lineData(series.macd.signal) as any)
       hist.setData(histData as any)
+      linkCrosshair(macdChart, macdLine, series.macd.macd)
       }
     }
 
     if (indicators.rsi) {
-      const rsiChart = createPane(tr('rsi'), 110, { top: 0.15, bottom: 0.1 })
+      const rsiChart = createPane('rsi', tr('rsi'), { top: 0.15, bottom: 0.1 })
       if (rsiChart) {
       const rsiLine = addLine(rsiChart, LW, { color: 'rgba(234, 88, 12, 0.9)', lineWidth: 2 })
       rsiLine.setData(lineData(series.rsi6) as any)
       rsiLine.createPriceLine?.({ price: 70, color: 'rgba(239,68,68,0.45)', lineWidth: 1, lineStyle: 2, title: '70' })
       rsiLine.createPriceLine?.({ price: 30, color: 'rgba(16,185,129,0.45)', lineWidth: 1, lineStyle: 2, title: '30' })
+      linkCrosshair(rsiChart, rsiLine, series.rsi6)
       }
     }
 
     if (indicators.kd) {
-      const kdChart = createPane(tr('kd'), 110, { top: 0.15, bottom: 0.1 })
+      const kdChart = createPane('kd', tr('kd'), { top: 0.15, bottom: 0.1 })
       if (kdChart) {
         const kLine = addLine(kdChart, LW, { color: 'rgba(99, 102, 241, 0.95)', lineWidth: 2 })
         const dLine = addLine(kdChart, LW, { color: 'rgba(245, 158, 11, 0.95)', lineWidth: 2 })
@@ -627,19 +700,24 @@ export default function InteractiveKline(props: {
         dLine.setData(lineData(series.kd.d) as any)
         kLine.createPriceLine?.({ price: 80, color: 'rgba(239,68,68,0.5)', lineWidth: 1, lineStyle: 2, title: '80' })
         kLine.createPriceLine?.({ price: 20, color: 'rgba(16,185,129,0.5)', lineWidth: 1, lineStyle: 2, title: '20' })
+        linkCrosshair(kdChart, kLine, series.kd.k)
       }
     }
 
     if (indicators.obv) {
-      const obvChart = createPane(tr('obv'), 110)
-      if (obvChart) addLine(obvChart, LW, { color: 'rgba(14, 165, 233, 0.95)', lineWidth: 2 }).setData(lineData(series.obv) as any)
+      const obvChart = createPane('obv', tr('obv'))
+      if (obvChart) {
+        const obvLine = addLine(obvChart, LW, { color: 'rgba(14, 165, 233, 0.95)', lineWidth: 2 })
+        obvLine.setData(lineData(series.obv) as any)
+        linkCrosshair(obvChart, obvLine, series.obv)
+      }
     }
 
     if (indicators.dispersion && props.market === 'TW') {
       const values = alignDispersionToBars(series.klines, dispersionHistory, 'thousand_lot_ratio')
-      const points = lineData(values)
-      if (points.length > 0) {
-        const dispersionChart = createPane(tr('dispersionTitle'), 110)
+      if (values.some(v => v != null)) {
+        const points = lineData(values)
+        const dispersionChart = createPane('dispersion', tr('dispersionTitle'))
         if (dispersionChart) {
           const stepLineType = LW.LineType?.WithSteps
           let dispersionLine: any
@@ -660,20 +738,60 @@ export default function InteractiveKline(props: {
             })
           }
           dispersionLine.setData(points as any)
+          linkCrosshair(dispersionChart, dispersionLine, values)
         }
       }
     }
 
-    const sync = (range: any) => {
-      for (const item of subCharts) {
+    // Keep every pane on the same logical (bar index) range, whichever pane the user drags or zooms.
+    const allCharts = [chart, ...subCharts.map(item => item.chart)]
+    let syncingRange = false
+    let widthFrame = 0
+    let alignedWidth = MIN_PRICE_SCALE_WIDTH
+    const alignPriceScaleWidths = () => {
+      widthFrame = 0
+      const widths = allCharts.map(c => {
+        const width = c.priceScale('right')?.width?.()
+        return typeof width === 'number' && Number.isFinite(width) ? width : 0
+      })
+      const target = Math.max(alignedWidth, ...widths)
+      if (target === alignedWidth && widths.every(w => w === target)) return
+      alignedWidth = target
+      for (const c of allCharts) c.applyOptions({ rightPriceScale: { minimumWidth: target } })
+    }
+    const scheduleWidthAlign = () => {
+      if (!widthFrame) widthFrame = requestAnimationFrame(alignPriceScaleWidths)
+    }
+    const rangeSyncHandlers = allCharts.map(source => {
+      const handler = (range: LogicalRange | null) => {
+        scheduleWidthAlign()
+        if (syncingRange || !range) return
+        syncingRange = true
         try {
-          item.chart.timeScale().setVisibleRange(range)
+          for (const target of allCharts) {
+            if (target === source) continue
+            try { target.timeScale().setVisibleLogicalRange(range) } catch { /* pane not ready */ }
+          }
+        } finally {
+          syncingRange = false
+        }
+      }
+      source.timeScale().subscribeVisibleLogicalRangeChange?.(handler)
+      return { source, handler }
+    })
+    const syncSubCrosshair = (time: unknown, idx: number | null | undefined) => {
+      for (const item of subCharts) {
+        const link = item.crosshair
+        if (!link) continue
+        const value = idx == null ? null : link.values[idx]
+        try {
+          if (time == null || value == null) item.chart.clearCrosshairPosition?.()
+          else item.chart.setCrosshairPosition?.(value, time, link.series)
         } catch {
-          // An empty indicator pane may not have a valid range yet.
+          // Older chart builds without programmatic crosshair keep working without it.
         }
       }
     }
-    chart.timeScale().subscribeVisibleTimeRangeChange(sync)
     const requestEarlier = async (range: any) => {
       const pagination = expansionRef.current
       if (
@@ -747,6 +865,7 @@ export default function InteractiveKline(props: {
       const point = param?.point
       drawingChart.onCrosshairMove(param)
       const dateKey = crosshairDateKey(param?.time, intraday)
+      syncSubCrosshair(point && dateKey ? param.time : null, dateKey ? indexByDate.get(dateKey) : null)
       if (!point || !dateKey || !series.klines.length) {
         setHoverTip(prev => (prev.visible ? { visible: false, x: 0, y: 0, row: null } : prev))
         return
@@ -834,8 +953,12 @@ export default function InteractiveKline(props: {
       const to = Math.max(total - 1, 0)
       chart.timeScale().setVisibleLogicalRange({ from, to })
     }
+    scheduleWidthAlign()
     return () => {
       ro.disconnect()
+      if (widthFrame) cancelAnimationFrame(widthFrame)
+      for (const { source, handler } of rangeSyncHandlers) source.timeScale().unsubscribeVisibleLogicalRangeChange?.(handler)
+      for (const cleanup of resizerCleanups) cleanup()
       chart.timeScale().unsubscribeVisibleLogicalRangeChange?.(onLogicalRangeChange)
       chart.timeScale().unsubscribeVisibleLogicalRangeChange?.(onVisibleLogicalRangeChange)
       chart.unsubscribeCrosshairMove?.(onCrosshairMove)
@@ -982,8 +1105,9 @@ export default function InteractiveKline(props: {
         ) : (
           <div
             ref={containerRef}
-            className="w-full h-[380px] rounded-xl overflow-hidden border border-border/50"
-            style={{ cursor: drawingToolState.tool === 'idle' ? undefined : 'crosshair' }}
+            data-kline-main=""
+            className="w-full rounded-xl overflow-hidden border border-border/50"
+            style={{ height: paneHeightsRef.current.main, cursor: drawingToolState.tool === 'idle' ? undefined : 'crosshair' }}
           />
         )}
         {loadingEarlier ? (
@@ -1027,6 +1151,7 @@ export default function InteractiveKline(props: {
           </div>
         ) : null}
       </div>
+      <div ref={mainResizeRef} />
       {(indicators.macd || indicators.rsi || indicators.kd || indicators.obv || (indicators.dispersion && props.market === 'TW')) ? (
         <div className="mt-3 grid grid-cols-1 gap-3">
           <div>

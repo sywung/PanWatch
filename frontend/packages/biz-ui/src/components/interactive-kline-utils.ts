@@ -101,3 +101,61 @@ export function decideKlineExpansion(
 export function shiftLogicalRange(range: LogicalRange, added: number): LogicalRange {
   return { from: range.from + added, to: range.to + added }
 }
+
+export type PaneKey = 'main' | 'macd' | 'rsi' | 'kd' | 'obv' | 'dispersion'
+export type PaneHeights = Record<PaneKey, number>
+
+export const PANE_HEIGHT_STORAGE_KEY = 'panwatch.kline.paneHeights'
+export const MIN_PANE_HEIGHT = 60
+export const MAX_PANE_HEIGHT = 900
+export const DEFAULT_PANE_HEIGHTS: PaneHeights = {
+  main: 380,
+  macd: 150,
+  rsi: 110,
+  kd: 110,
+  obv: 110,
+  dispersion: 110,
+}
+
+export function clampPaneHeight(height: number): number {
+  return Math.min(MAX_PANE_HEIGHT, Math.max(MIN_PANE_HEIGHT, Math.round(height)))
+}
+
+export function parsePaneHeights(raw: string | null): PaneHeights {
+  if (!raw) return { ...DEFAULT_PANE_HEIGHTS }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ...DEFAULT_PANE_HEIGHTS }
+  }
+  if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PANE_HEIGHTS }
+  const stored = parsed as Record<string, unknown>
+  const entries = (Object.keys(DEFAULT_PANE_HEIGHTS) as PaneKey[]).map(key => {
+    const value = stored[key]
+    return [key, typeof value === 'number' && Number.isFinite(value) ? clampPaneHeight(value) : DEFAULT_PANE_HEIGHTS[key]]
+  })
+  return Object.fromEntries(entries) as PaneHeights
+}
+
+/**
+ * One point per bar so every indicator chart shares the main chart's logical indices;
+ * bars without a value become whitespace points instead of being dropped.
+ */
+export function alignedSeriesData<T, X extends object = object>(
+  times: Array<T | null>,
+  values: Array<number | null>,
+  extra?: (value: number) => X,
+): Array<{ time: T } | ({ time: T; value: number } & X)> {
+  const out: Array<{ time: T } | ({ time: T; value: number } & X)> = []
+  times.forEach((time, i) => {
+    if (time == null) return
+    const value = values[i]
+    if (value == null || !Number.isFinite(value)) {
+      out.push({ time })
+      return
+    }
+    out.push({ time, value, ...(extra ? extra(value) : ({} as X)) })
+  })
+  return out
+}

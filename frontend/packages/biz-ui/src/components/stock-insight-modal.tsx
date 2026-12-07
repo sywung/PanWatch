@@ -25,6 +25,7 @@ import { DEFAULT_MARKET, futuresContractMonth } from '../market'
 import { useLocalStorage } from '@/lib/utils'
 import { formatQuantity } from '@/lib/position-quantity'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@panwatch/base-ui/components/ui/dialog'
+import { useFloatingDialogFrame } from './use-floating-dialog-frame'
 import { Button } from '@panwatch/base-ui/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@panwatch/base-ui/components/ui/select'
 import { Switch } from '@panwatch/base-ui/components/ui/switch'
@@ -343,6 +344,7 @@ export default function StockInsightModal(props: {
   const symbol = String(props.symbol || '').trim()
   const market = String(props.market || DEFAULT_MARKET).trim().toUpperCase()
   const [loading, setLoading] = useState(false)
+  const dialogFrame = useFloatingDialogFrame('panwatch.stockInsight.frame')
   const [tab, setTab] = useState<InsightTab>('overview')
   const [newsHours, setNewsHours] = useLocalStorage<string>('stock_insight_news_hours', '168')
   const [announcementHours, setAnnouncementHours] = useLocalStorage<string>('stock_insight_announcement_hours', '168')
@@ -1314,8 +1316,12 @@ export default function StockInsightModal(props: {
   return (
     <>
       <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-        <DialogContent className="w-[92vw] max-w-6xl p-5 md:p-6 overflow-x-hidden">
-          <DialogHeader className="mb-3">
+        <DialogContent
+          ref={dialogFrame.contentRef}
+          style={dialogFrame.contentStyle}
+          className="w-[92vw] max-w-6xl p-5 md:p-6 overflow-x-hidden"
+        >
+          <DialogHeader className="mb-3 select-none" title={dialogFrame.isDesktop ? tr('frame.dragHint') : undefined} {...dialogFrame.dragHandleProps}>
             <div className="flex items-start justify-between gap-3 pr-10 md:pr-8">
               <div className="shrink-0">
                 <DialogTitle className="flex items-center gap-2 flex-wrap">
@@ -1455,7 +1461,7 @@ export default function StockInsightModal(props: {
             </div>
           </div>
 
-          <div className="max-h-[68vh] overflow-y-auto overflow-x-hidden pr-1 scrollbar">
+          <div className={`${dialogFrame.active ? 'min-h-0 flex-1' : 'max-h-[68vh]'} overflow-y-auto overflow-x-hidden pr-1 scrollbar`}>
             {tab === 'overview' && (
               <div className="space-y-3">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
@@ -1961,6 +1967,18 @@ export default function StockInsightModal(props: {
 
           </div>
           <KlineAttribution />
+          {dialogFrame.isDesktop ? (
+            <div
+              {...dialogFrame.resizeHandleProps}
+              role="presentation"
+              title={tr('frame.resizeHint')}
+              className="absolute bottom-0 right-0 z-10 h-5 w-5 cursor-nwse-resize touch-none text-muted-foreground/60 hover:text-foreground"
+            >
+              <svg viewBox="0 0 20 20" className="h-full w-full" aria-hidden="true">
+                <path d="M16 8 8 16M16 12l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </div>
+          ) : null}
         </DialogContent>
       </Dialog>
 

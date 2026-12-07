@@ -65,7 +65,7 @@ function drawingApi(initial: unknown[] = []) {
 async function chartContainer(): Promise<HTMLElement> {
   let el: HTMLElement | null = null
   await waitFor(() => {
-    el = document.querySelector<HTMLElement>('div.h-\\[380px\\]')
+    el = document.querySelector<HTMLElement>('[data-kline-main]')
     expect(el?.querySelector('canvas') ?? el).toBeTruthy()
   })
   Object.defineProperty(el!, 'clientHeight', { configurable: true, value: 380 })

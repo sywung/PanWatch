@@ -34,26 +34,6 @@
 
 > 🧠 **ポートフォリオの保有銘柄から始めて → 9 つのエージェントからなる TradingAgents のリサーチチームに分析させ → 強気/弱気の議論とリスクレビューを追い → 3〜5 分以内に、PM の意思決定メモと推論の全過程をメッセージアプリで受け取れます。**
 
-<details open>
-<summary>❤️ スポンサー</summary>
-
-<a href="https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch"><img src="./docs/sponsors/modelflare_banner_en.png" alt="Modelflare" width="720"></a>
-
-**Modelflare** が本プロジェクトをスポンサーしています！米国 Havenbyte LLC が運営し、フルスペックで安定したモデルを低コストで提供。GPT、Claude、Gemini、Grok ほか 40+ の画像/動画モデルに対応しています。OpenAI 専用グループには **毎日 65% / 75% / 85% のキャッシュヒット率保証**付き。**US$20 のチャージで GPT 0.015x**、**US$50 で Claude 0.03x** をアンロックできます。[**専用リンクで登録**](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=panwatch)
-
-<table>
-  <tr>
-    <td><a href="https://88api.ai/sign-up?aff=W38W"><img src="./docs/sponsors/88api-logo.png" alt="88API" width="120"></a></td>
-    <td><a href="https://88api.ai/sign-up?aff=W38W"><b>88API トークン集約プラットフォーム</b></a><br><br>🧠 GPT、Claude、Gemini、Grok、DeepSeek、Kimi、GLM などの言語モデルやコーディングモデルを利用できます。<br>🎨 画像モデル: GPT-Image、Gemini、Grok など。<br>🎬 動画モデル: Seedance、Veo、MiniMax H3、Kling、Grok など。<br>🎙️ 音声機能: Whisper、TTS など。文章作成から画像の生成・編集、動画生成やナレーションまで対応しています。<br>🎁 新規ユーザーは登録時にトライアルクレジットを受け取り、モデルの性能を試せます。サイトではライブのカスタマーサポートも利用できます！<br>👉 香港の登記企業が運営 · 安定した可用性 · フル機能のサービスを完全に提供 · モデルの性能を落とすことはありません · 請求書の発行に対応<br><br><a href="https://88api.ai/sign-up?aff=W38W"><b>今すぐ登録 →</b></a></td>
-  </tr>
-  <tr>
-    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><img src="./docs/sponsors/laojuelv-logo.png" alt="老倔驴" width="120"></a></td>
-    <td><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>老倔驴 · 免五低佣开户</b></a><br><br>聚合十多家券商优惠费率，已帮助千人开户：<br>✅ 股票最低万 0.6<br>✅ ETF 玩家喜爱的YH：ETF 万 0.5 免五<br>✅ 两融利率最低破 2%，还有ETF专项 2.78%50 W即可。<br>✅ QMT 最低 5 万门槛，还有miniqmt能开<br>✅ 最终都是持牌券商经理对接开户<br>先比费率再开户，不花冤枉钱，费率常年随时更新欢迎收藏。<br><br><a href="https://laojuelv.com/kh/?utm_source=panwatch"><b>查看优惠费率 →</b></a></td>
-  </tr>
-</table>
-
-</details>
-
 ## 📸 機能一覧
 
 以下のスクリーンショットは英語のインターフェースを使用しています。同じ製品画面のすべてで簡体字中国語も利用できます。
@@ -327,40 +307,11 @@ Langfuse と Tempo も同じように動作します。`OTEL_EXPORTER_OTLP_ENDPO
 
 ## プロジェクトを支援する
 
-### スポンサーシップ
+この fork は無料のオープンソースです。時間の節約やワークフローの改善に役立った場合は、継続的な開発を支援していただけます:
 
-スポンサーシップや提携に関するお問い合わせは、[sunxiaoyes@outlook.com](mailto:sunxiaoyes@outlook.com?subject=PanWatch%20sponsorship) までご連絡ください。
+[![寄付](https://img.shields.io/badge/Donate-ECPay%20綠界-E8590C?style=for-the-badge)](https://donate.twater.cc)
 
-### 寄付
-
-PanWatch は無料のオープンソースです。時間の節約やワークフローの改善に役立った場合は、継続的な開発を支援していただけます:
-
-[![PayPal](https://img.shields.io/badge/PayPal-Donate-0070BA?logo=paypal&logoColor=white&style=for-the-badge)](https://paypal.me/sunxiaoyes)
-[![Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/sunxiao)
-
-<details>
-<summary>Alipay / WeChat Pay</summary>
-
-| Alipay | WeChat Pay |
-|:---:|:---:|
-| <img src="./docs/donate/alipay.png" width="160" alt="Alipay の QR コード" /> | <img src="./docs/donate/wechat.png" width="160" alt="WeChat Pay の QR コード" /> |
-
-</details>
-
-<details>
-<summary>USDT</summary>
-
-**Binance Pay** — Binance アプリでスキャンしてください:
-
-<img src="./docs/donate/binance.png" width="220" alt="Binance Pay の QR コード" />
-
-**オンチェーン USDT（TRC20）** — 任意の TRON ウォレットでスキャンしてください:
-
-アドレス: `TKBV69B2AoU67p3vDhnJUbMJtZ1DxuUF5C`
-
-<img src="./docs/donate/trc20.png" width="220" alt="USDT TRC20 アドレスの QR コード" />
-
-</details>
+PanWatch のオリジナル作者は [TNT-Likely](https://github.com/TNT-Likely/PanWatch) です。[オリジナル作者を支援する](https://github.com/TNT-Likely/PanWatch#support-the-project)こともできます。
 
 ## コントリビュート
 

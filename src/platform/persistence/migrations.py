@@ -2551,6 +2551,21 @@ CREATE TABLE IF NOT EXISTS shareholder_dispersion (
     )
 
 
+def _m9005_tw_macro_observations(conn: Connection) -> None:
+    conn.execute(text("""
+CREATE TABLE IF NOT EXISTS tw_macro_observations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  series VARCHAR(64) NOT NULL,
+  period VARCHAR(10) NOT NULL,
+  value FLOAT NOT NULL,
+  extra JSON,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT uq_tw_macro_series_period UNIQUE(series, period)
+)
+"""))
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(101, "agent_config_kind_and_visibility", _m101_agent_config_kind),
     Migration(102, "backfill_agent_kind_data", _m102_backfill_agent_kind),
@@ -2607,6 +2622,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration(9002, "futures_positions", _m9002_futures_positions),
     Migration(9003, "chart_drawings", _m9003_chart_drawings),
     Migration(9004, "shareholder_dispersion", _m9004_shareholder_dispersion),
+    Migration(9005, "tw_macro_observations", _m9005_tw_macro_observations),
 )
 
 

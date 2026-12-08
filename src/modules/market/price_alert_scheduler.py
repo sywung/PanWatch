@@ -79,6 +79,20 @@ class PriceAlertScheduler:
         except Exception as exc:
             logger.exception("[集保股權分散] 每日收集异常: %s", exc)
 
+    async def _tw_macro_job(self):
+        try:
+            from src.modules.market.tw_macro import collect
+            from src.platform.persistence.database import SessionLocal
+
+            def run():
+                with SessionLocal() as db:
+                    return collect(db)
+
+            result = await asyncio.to_thread(run)
+            logger.info("[台灣總經] 收集完成: %s", result)
+        except Exception as exc:
+            logger.exception("[台灣總經] 收集異常: %s", exc)
+
     async def trigger_once(self, *, dry_run: bool = False, rule_id: int | None = None) -> dict:
         return await ENGINE.scan_once(
             dry_run=dry_run, only_rule_id=rule_id, bypass_market_hours=True
@@ -125,6 +139,16 @@ class PriceAlertScheduler:
             coalesce=True,
             max_instances=1,
             # 06:30 Mac 多半在睡眠；醒來後補跑一次，不因錯過時間而跳過
+            misfire_grace_time=None,
+        )
+        # 台指 VIX 13:45 收盤後公布、國發會月底公布;早晚各抓一次,Mac 睡眠錯過就醒來補跑
+        self.scheduler.add_job(
+            self._tw_macro_job,
+            CronTrigger(hour="7,16", minute=10, timezone=taipei),
+            id="tw_macro_daily",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
             misfire_grace_time=None,
         )
 

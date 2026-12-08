@@ -160,6 +160,7 @@ async def prepare(agent, context, run_id, *, deadline, group_size, concurrency):
             domains["technical"].update(taiwan.technical_extras(market_code, stock.symbol, pack, data, language))
             domains["flow"].update(taiwan.flow_extras(market_code, stock.symbol, pack, language,
                 await taiwan.dispersion_line(market_code, stock.symbol, language)))
+            domains["flow"].update(await taiwan.macro_extras(market_code, language))
             rules = taiwan.market_rules(market_code, language)
             if rules:
                 evidence.append(Evidence(id=f"{stock_key}/market-rules", stock_key=stock_key, domain="market",

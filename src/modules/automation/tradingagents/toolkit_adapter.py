@@ -277,6 +277,37 @@ def _tw_board(symbol: str) -> str | None:
     return None
 
 
+def _tw_macro_args(args, kwargs) -> tuple[str, str, int | None]:
+    indicator = args[0] if len(args) > 0 else kwargs.get("indicator", "")
+    as_of = args[1] if len(args) > 1 else kwargs.get("as_of_date") or kwargs.get("curr_date", "")
+    look_back = args[2] if len(args) > 2 else kwargs.get("look_back_days")
+    return str(indicator or ""), str(as_of or ""), look_back
+
+
+def _is_tw_macro_request(args, kwargs) -> bool:
+    from src.modules.market.tw_macro import is_tw_macro_indicator
+
+    return is_tw_macro_indicator(_tw_macro_args(args, kwargs)[0])
+
+
+def _serve_tw_macro(method_name: str, args, kwargs) -> str:
+    """台湾总经别名 → 本机 tw_macro_observations;失败回说明文字而非抛错。"""
+    from src.modules.market.tw_macro import indicator_report
+    from src.platform.persistence.database import SessionLocal
+
+    indicator, as_of, look_back = _tw_macro_args(args, kwargs)
+    try:
+        as_of = as_of or date.today().isoformat()
+        with SessionLocal() as db:
+            result = indicator_report(db, indicator, as_of, look_back)
+    except Exception as e:
+        _emit_toolkit_log("warning", "ERROR", method_name, indicator, error=str(e)[:200])
+        return f"[Taiwan macro data unavailable for {indicator}: {e}]"
+    _emit_toolkit_log("info", "HIT", method_name, indicator, chars=len(result),
+                      snippet=result[:4000], source="panwatch tw_macro")
+    return result
+
+
 def _patched_route_to_vendor(method_name: str, *args, **kwargs):
     """模块级无状态 patch:A 股走 PanWatch(读 _cache()),港股先试上游再兜底,其余放行。
 
@@ -291,6 +322,9 @@ def _patched_route_to_vendor(method_name: str, *args, **kwargs):
     所以多个并发任务共享同一个 _patched 也不会串台。
     """
     _raise_if_cancelled()
+    # 台湾总经(景气灯号、出口、台指 VIX):FRED 没有,改由 PanWatch 本机资料回答。
+    if method_name == "get_macro_indicators" and _is_tw_macro_request(args, kwargs):
+        return _serve_tw_macro(method_name, args, kwargs)
     # 不过滤纯数字：A/HK ticker 合法地由数字组成；仅跳过明确的日期参数。
     symbol = _extract_requested_symbol(args, kwargs)
 

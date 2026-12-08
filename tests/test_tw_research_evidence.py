@@ -69,6 +69,19 @@ def dispersion_calls(monkeypatch):
     return calls
 
 
+@pytest.fixture(autouse=True)
+def macro_calls(monkeypatch):
+    """台灣總經摘要會讀 DB、過期還會打外網;研究證據測試一律用替身。"""
+    calls = []
+
+    def fake(market, language):
+        calls.append((market, language))
+        return "台灣總經:景氣對策信號 2026-10 紅燈 40 分"
+
+    monkeypatch.setattr(taiwan, "read_macro_line", fake)
+    return calls
+
+
 def test_tw_stock_evidence_includes_chan_flow_dispersion_and_rules(dispersion_calls):
     agent = _agent("premarket_outlook", lambda stocks: {
         "signal_packs": {"2330": _pack(technical={"chan": CHAN}, capital_flow=THREE_INSTITUTIONS)},
@@ -84,6 +97,7 @@ def test_tw_stock_evidence_includes_chan_flow_dispersion_and_rules(dispersion_ca
     assert flow["capital_flow_summary"], "三大法人买卖超要附文字摘要(单位为股)"
     assert flow["shareholder_dispersion"].startswith("集保")
     assert dispersion_calls == [("2330", "TW", "zh-TW")]
+    assert flow["tw_macro_summary"].startswith("台灣總經")
 
     rules = " ".join(str(c) for c in _domain(prepared, "TW:2330", "market"))
     assert "三大法人" in rules and "±10%" in rules and "当冲" in rules
@@ -103,6 +117,8 @@ def test_twf_evidence_includes_futures_context_and_futures_rules(dispersion_call
     assert "價差" in rules or "价差" in rules
     assert "台股说明" not in rules, "期货不能套用台股(三大法人、融资融券)规则"
     assert dispersion_calls == [], "期货没有集保资料"
+    flow = _domain(prepared, "TWF:TXF", "flow")[0]
+    assert flow["tw_macro_summary"], "台指期也要看台湾总经(台指 VIX)"
 
 
 def test_daily_report_futures_context_is_keyed_by_symbol(dispersion_calls):
@@ -126,6 +142,7 @@ def test_cn_stock_gets_no_taiwan_extras(dispersion_calls):
     flow = _domain(prepared, "CN:600519", "flow")[0]
     assert "futures_context" not in technical and "shareholder_dispersion" not in flow
     assert dispersion_calls == []
+    assert "tw_macro_summary" not in flow, "A 股不需要台湾总经"
     assert not [e for e in prepared.evidence if e.stock_key == "CN:600519" and e.domain == "market"
                 and "market_rules" in e.content]
 

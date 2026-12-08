@@ -1,4 +1,4 @@
-"""台股／台指期专属证据:缠论、期货脉络、三大法人、集保分散与市场规则。
+"""台股／台指期专属证据:缠论、期货脉络、三大法人、集保分散、台湾总经与市场规则。
 
 研究图按 domain 分派证据给各角色,这些内容要放进对应 domain 才看得到。
 文字沿用介面语言格式化(研究图本身以简体/英文产出,繁中在呈现时转换)。
@@ -77,3 +77,29 @@ async def dispersion_line(market: str, symbol: str, language: str) -> str:
     except Exception as exc:
         logger.warning("读取集保摘要失败 %s: %s", symbol, exc)
         return ""
+
+
+def read_macro_line(market: str, language: str) -> str:
+    """台股／台指期的台灣總經摘要;資料過期時會先補抓(有冷卻)。"""
+    from src.modules.market.tw_macro import macro_line_for
+    from src.platform.persistence.database import SessionLocal
+
+    with SessionLocal() as db:
+        return macro_line_for(db, market, language)
+
+
+async def macro_extras(market: str, language: str) -> dict:
+    """總經摘要失敗只記日誌,不影響研究流程。"""
+    from src.modules.market.tw_macro import TW_MACRO_MARKETS
+
+    if market not in TW_MACRO_MARKETS:
+        return {}
+    import asyncio
+
+    try:
+        # 只讀本機 DB(過期補抓在背景),仍設上限避免 DB 鎖住時拖慢研究
+        line = await asyncio.wait_for(asyncio.to_thread(read_macro_line, market, language), timeout=5)
+    except Exception as exc:
+        logger.warning("读取台湾总经摘要失败 %s: %s", market, exc)
+        return {}
+    return {"tw_macro_summary": line} if line else {}

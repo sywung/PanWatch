@@ -353,6 +353,9 @@ class TradingAgentsAgent(BaseAgent):
             industry=quote_data.get("industry", "") if isinstance(quote_data, dict) else "",
             asset_type=getattr(stock, "asset_type", None),
         )
+        macro_context = await _tw_macro_context(stock.market.value)
+        if macro_context:
+            meta_context = f"{meta_context}\n\n{macro_context}" if meta_context else macro_context
         # 5) 同步阻塞,丢到线程池;加硬超时防卡死
         try:
             ta_result = await asyncio.wait_for(
@@ -677,3 +680,23 @@ class TradingAgentsAgent(BaseAgent):
                 except (TypeError, ValueError):
                     continue
         return 0.0
+
+
+async def _tw_macro_context(market: str) -> str:
+    """台股／台指期附上台灣總經摘要與 tw_* 工具提示;失敗只記日誌。"""
+    from src.modules.market.tw_macro import TW_MACRO_MARKETS, ta_context_for
+    from src.platform.persistence.database import SessionLocal
+
+    if market not in TW_MACRO_MARKETS:
+        return ""
+
+    def build() -> str:
+        with SessionLocal() as db:
+            return ta_context_for(db, market)
+
+    try:
+        # 只讀本機 DB(過期補抓在背景),仍設上限,不吃掉 TA 的逾時預算
+        return await asyncio.wait_for(asyncio.to_thread(build), timeout=5)
+    except Exception as exc:
+        logger.warning("[TA context] 台湾总经摘要失败: %s", exc)
+        return ""

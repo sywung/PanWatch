@@ -198,6 +198,23 @@ class ShareholderDispersion(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class TwMacroObservation(Base):
+    """台灣總經序列(國發會景氣燈號、出口值、台指 VIX)的觀測值。"""
+
+    __tablename__ = "tw_macro_observations"
+    __table_args__ = (
+        UniqueConstraint("series", "period", name="uq_tw_macro_series_period"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    series = Column(String(64), nullable=False)
+    period = Column(String(10), nullable=False)
+    value = Column(Float, nullable=False)
+    extra = Column(JSON, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class StockAgent(Base):
     """多对多: 每只股票可被多个 Agent 监控"""
 

@@ -144,3 +144,26 @@ def test_one_failed_batch_does_not_drop_other_batches(monkeypatch):
 def test_response_without_msgarray_returns_empty(monkeypatch):
     _install(monkeypatch, lambda p: {"rtmessage": "Empty Query.", "rtcode": "5001"})
     assert tv.TwseMisQuoteVendor().fetch([Symbol.parse("2330", "TW")], {}) == []
+
+
+def test_quote_time_from_tlong_in_taipei(monkeypatch):
+    # 2026-12-08 13:30:00 台北 = 05:30 UTC = 1796707800000 ms
+    row = {**_msg("2330"), "d": "20261208", "t": "13:30:00", "tlong": "1796707800000"}
+    _install(monkeypatch, lambda p: {"msgArray": [row, _EMPTY]})
+    q = tv.TwseMisQuoteVendor().fetch([Symbol.parse("2330", "TW")], {})[0]
+    assert q.source_timestamp.isoformat() == "2026-12-08T13:30:00+08:00"
+    assert q.quote_date.isoformat() == "2026-12-08"
+
+
+def test_quote_time_falls_back_to_date_and_time_fields(monkeypatch):
+    row = {**_msg("2330"), "d": "20261208", "t": "13:25:05", "tlong": "0"}
+    _install(monkeypatch, lambda p: {"msgArray": [row, _EMPTY]})
+    q = tv.TwseMisQuoteVendor().fetch([Symbol.parse("2330", "TW")], {})[0]
+    assert q.source_timestamp.isoformat() == "2026-12-08T13:25:05+08:00"
+    assert q.quote_date.isoformat() == "2026-12-08"
+
+
+def test_quote_without_time_fields_stays_unknown(monkeypatch):
+    _install(monkeypatch, lambda p: {"msgArray": [_msg("2330"), _EMPTY]})
+    q = tv.TwseMisQuoteVendor().fetch([Symbol.parse("2330", "TW")], {})[0]
+    assert q.source_timestamp is None and q.quote_date is None

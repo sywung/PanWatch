@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from marketdata.http import market_get, register_circuit_breaker
 from marketdata.symbol import Symbol
@@ -27,6 +29,24 @@ def _number(value) -> float | None:
             return None
         return float(text)
     except (TypeError, ValueError):
+        return None
+
+
+_TAIPEI = ZoneInfo("Asia/Taipei")
+
+
+def _mis_timestamp(row: dict) -> datetime | None:
+    """MIS 的报价时间:优先 tlong(毫秒 epoch),否则用 d(YYYYMMDD)+t(HH:MM:SS,台北时间)。"""
+    raw = str(row.get("tlong") or "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        try:
+            return datetime.fromtimestamp(int(raw) / 1000, tz=timezone.utc).astimezone(_TAIPEI)
+        except (OverflowError, OSError, ValueError):
+            pass
+    day, clock = str(row.get("d") or "").strip(), str(row.get("t") or "").strip()
+    try:
+        return datetime.strptime(f"{day} {clock}", "%Y%m%d %H:%M:%S").replace(tzinfo=_TAIPEI)
+    except ValueError:
         return None
 
 
@@ -78,11 +98,14 @@ class TwseMisQuoteVendor(QuoteVendor):
                     price = prev
                 change = price - prev if prev is not None else 0.0
                 change_pct = change / prev * 100 if prev else 0.0
+                stamp = _mis_timestamp(row)
                 out.append(Quote(
                     symbol=code, market="TW", name=str(row.get("n") or ""),
                     current_price=price, prev_close=prev,
                     open_price=_number(row.get("o")), high_price=_number(row.get("h")),
                     low_price=_number(row.get("l")), volume=_number(row.get("v")),
                     change_amount=change, change_pct=change_pct,
+                    quote_date=stamp.date() if stamp else None,
+                    source_timestamp=stamp,
                 ))
         return out

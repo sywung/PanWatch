@@ -420,3 +420,21 @@ def test_sources_include_disabled_seeds_priorities_and_registry_entries():
 def test_wait_defaults_to_zero_so_callers_never_block():
     assert yd._wait_seconds({}) == 0
     assert yd._timeout({}) == 10
+
+
+@pytest.mark.parametrize(("quote_time", "fetched_at", "expected"), [
+    ("13:30:00.000", "2026-12-08T06:03:57.511549+00:00", "2026-12-08T13:30:00+08:00"),
+    # 凌晨抓到前一交易日收盘:组合后晚于 fetched_at,日期无法确定 → 不填
+    ("13:30:00.000", "2026-12-08T00:10:00+00:00", None),
+    ("", "2026-12-08T06:03:57+00:00", None),
+    ("13:30:00", None, None),
+    ("bad", "2026-12-08T06:03:57+00:00", None),
+])
+def test_quote_timestamp_from_quote_time_and_fetched_at(monkeypatch, quote_time, fetched_at, expected):
+    row = {"symbol": "00403A", "price": 7.92, "prev_close": 7.87, "volume_lots": 10,
+           "quote_time": quote_time, "fetched_at": fetched_at}
+    install_http(monkeypatch, lambda url, kw: Response(200, {"data": [row]}))
+    quote = yd.YuantaDataQuoteVendor().fetch([Symbol.parse("00403A", "TW")], CFG)[0]
+    stamp = quote.source_timestamp
+    assert (stamp.isoformat() if stamp else None) == expected
+    assert (quote.quote_date.isoformat() if quote.quote_date else None) == (expected[:10] if expected else None)

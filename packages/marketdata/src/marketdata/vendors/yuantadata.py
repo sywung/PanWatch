@@ -146,6 +146,23 @@ def _market_for(code: str, config: dict) -> str | None:
     return market
 
 
+def _quote_timestamp(row: dict) -> datetime | None:
+    """quote_time 只有台北时间的时分秒;取 fetched_at 的台北日期组合。
+
+    组合后若晚于 fetched_at(例如凌晨抓到前一交易日的收盘)就无法确定日期,回 None。
+    """
+    fetched = _parse_ts(row.get("fetched_at"))
+    text = str(row.get("quote_time") or "").strip()
+    if fetched is None or not text:
+        return None
+    try:
+        clock = dt_time.fromisoformat(text)
+    except ValueError:
+        return None
+    stamp = datetime.combine(fetched.date(), clock, tzinfo=_TAIPEI)
+    return stamp if stamp <= fetched else None
+
+
 def _parse_ts(value) -> datetime | None:
     try:
         text = str(value or "").strip()
@@ -312,6 +329,7 @@ class YuantaDataQuoteVendor(QuoteVendor):
                 prev_close = _zero_none(row.get("prev_close"))
                 change = price - prev_close if prev_close is not None else None
                 change_pct = change / prev_close * 100 if change is not None and prev_close else None
+                stamp = _quote_timestamp(row)
                 found[code] = Quote(
                     symbol=code,
                     market="TW",
@@ -324,6 +342,8 @@ class YuantaDataQuoteVendor(QuoteVendor):
                     volume=_number(row.get("volume_lots")),
                     change_amount=change,
                     change_pct=change_pct,
+                    quote_date=stamp.date() if stamp else None,
+                    source_timestamp=stamp,
                 )
 
         for start in range(0, len(codes), _QUOTE_BATCH_SIZE):

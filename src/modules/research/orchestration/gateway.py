@@ -40,13 +40,19 @@ class ResearchModelGateway:
         self.context_limits = {}
 
     @staticmethod
-    def _extras(model, tools):
+    def _extras(model, tools, schema=None):
         # Research roles always answer with one JSON object; request JSON mode from every
         # OpenAI-compatible endpoint unless tool schemas occupy the response. Endpoints that
         # reject it fall back to the bare request below.
+        # 有角色 schema 时改用 json_schema(非 strict):只给 json_object 时,本机小模型
+        # (oMLX Qwen3.6-35B 4bit)8 次有 7 次把 prompt 里的 schema 原样抄回来,json_schema 8/8 正确。
+        # 端点不支持时 _adjust_options 先降回 json_object,再不行才拿掉。
         extras = {}
         if not tools:
-            extras["response_format"] = {"type": "json_object"}
+            extras["response_format"] = (
+                {"type": "json_schema", "json_schema": {"name": "RoleReport", "schema": schema, "strict": False}}
+                if schema else {"type": "json_object"}
+            )
         if "glm-5.3" in model.lower():
             extras["reasoning_effort"] = "low"
         return extras
@@ -78,6 +84,11 @@ class ResearchModelGateway:
     def _adjust_options(kwargs, error):
         """Negotiate rejected options without exceeding the requested output budget."""
         message = str(error).lower()
+        response_format = kwargs.get("response_format") or {}
+        if response_format.get("type") == "json_schema" and any(
+                key in message for key in ("response_format", "json_schema", "schema")):
+            kwargs["response_format"] = {"type": "json_object"}
+            return True
         if "response_format" in message and "response_format" in kwargs:
             kwargs.pop("response_format")
             return True
@@ -133,7 +144,7 @@ class ResearchModelGateway:
                     kwargs["text"] = {"format": {"type": "json_object"}}
             else:
                 chat_messages = [{k: v for k, v in message.items() if k != "response_items"} for message in messages]
-                kwargs = {"model": client.model, "messages": chat_messages, **self._extras(client.model, tools)}
+                kwargs = {"model": client.model, "messages": chat_messages, **self._extras(client.model, tools, schema)}
                 if tools:
                     kwargs["tools"] = tools
             if max_output_tokens is not None:

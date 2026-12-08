@@ -9,6 +9,7 @@ CONTAINER="${PANWATCH_CONTAINER:-panwatch-tw}"
 IMAGE="${PANWATCH_IMAGE:-localhost/panwatch-tw:dev}"
 VOLUME="${PANWATCH_VOLUME:-panwatch_tw_data}"
 PORT="${PANWATCH_PORT:-8000}"
+ENV_FILE="${PANWATCH_ENV_FILE:-$(cd "$(dirname "$0")/.." && pwd)/.env}"
 WAIT_SECONDS=90
 
 log() { printf '[panwatch] %s\n' "$*"; }
@@ -39,8 +40,14 @@ ensure_container() {
   if ! podman container exists "${CONTAINER}"; then
     podman image exists "${IMAGE}" || die "容器與 image（${IMAGE}）都不存在，請先依 status.md 的指令建置"
     log "容器 ${CONTAINER} 不存在，用 ${IMAGE} 建立…"
+    local env_args=()
+    if [[ -f "${ENV_FILE}" ]]; then
+      log "帶入環境變數檔 ${ENV_FILE}"
+      env_args=(--env-file "${ENV_FILE}")
+    fi
     podman run -d --name "${CONTAINER}" -p "${PORT}:8000" \
-      -v "${VOLUME}:/app/data" -e PLAYWRIGHT_SKIP_BROWSER_INSTALL=1 "${IMAGE}" >/dev/null
+      -v "${VOLUME}:/app/data" -e PLAYWRIGHT_SKIP_BROWSER_INSTALL=1 \
+      ${env_args[@]+"${env_args[@]}"} "${IMAGE}" >/dev/null
     return
   fi
   running="$(podman inspect --format '{{.State.Running}}' "${CONTAINER}")"

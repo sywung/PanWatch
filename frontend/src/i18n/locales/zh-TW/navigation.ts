@@ -12,6 +12,7 @@ export const navigation = {
     evaluations: '驗證中心',
     history: '歷史',
     dataSources: '資料來源',
+    mcp: 'MCP 接入',
     settings: '設定',
   },
 } as const

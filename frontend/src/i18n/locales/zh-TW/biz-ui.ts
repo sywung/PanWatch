@@ -250,6 +250,8 @@ export const bizUi = {
   title: '開始使用', description: '從一個關注的標的開始，親手完成第一次行情檢視和分析。進度會自動儲存。',
   bannerTitle: '讓盯盤俠開始為你工作', bannerDescription: '跟著高亮提示，在真實頁面上完成第一次操作。',
   continue: '繼續設定', start: '開始設定', later: '稍後處理', resume: '恢復引導', review: '檢視開始指南',
+  exploreZeroKey: '先免 AI Key 瀏覽',
+  exploreZeroKeyHint: '暫時沒有 AI API Key？可先跳過引導，直接體驗 5 只範例標的的即時行情、K 線指標、價格提醒與 MCP 接入，隨時再回來補配模型。',
   progress: '已完成 {{done}} / {{total}} 個必要步驟', loading: '正在讀取設定進度…', retry: '重試',
   completed: '已完成', pending: '待完成', skipped: '稍後處理', optional: '可選', required: '必要',
   quotesGoal: '先看行情', quotesGoalDesc: '無需 AI 服務，先關注標的、檢視價格。',
@@ -322,7 +324,7 @@ export const bizUi = {
     askAI: '問 AI 分析這些指標',
   },
   stockInsight: {
-    frame: { dragHint: '拖曳標題列移動視窗，雙擊恢復預設大小與位置', resizeHint: '拖曳調整視窗大小' },
+    frame: { dragHint: '拖曳標題欄移動視窗，雙擊恢復預設大小與位置', resizeHint: '拖曳調整視窗大小' },
     description: '概覽、K線、AI建議、新聞、歷史分析都在同一彈窗檢視',
     markets: { TW: '台股', TWF: '期貨', CN: 'A股', HK: '港股', US: '美股' },
     actions: { generating: '生成中', image: '圖片', share: '分享', copy: '複製', processing: '處理中...', held: '持倉中', unfollow: '取消關注', follow: '快速關注', setting: '設定中...', setAlert: '一鍵設提醒', askAI: '問 AI', refresh: '重新整理', holdingCannotUnfollow: '持倉中的股票無法取消關注', more: '更多', openDetails: '開啟詳情頁 ↗' },

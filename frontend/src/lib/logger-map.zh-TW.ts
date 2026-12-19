@@ -19,7 +19,7 @@ export const LOGGER_MAPPING_ZH_TW: Record<string, string> = {
 
   // Core
   'src.core.scheduler': '排程器',
-  'src.core.ai_client': 'AI客戶端',
+  'src.core.ai_client': 'AI用戶端',
   'src.core.notifier': '通知',
   'src.core.analysis_history': '分析歷史',
   'src.core.suggestion_pool': '建議池',
@@ -43,10 +43,10 @@ export const LOGGER_MAPPING_ZH_TW: Record<string, string> = {
   'server': '服務',
 
   // Third-party & infra
-  'httpx': 'HTTP客戶端',
+  'httpx': 'HTTP用戶端',
   'httpcore': 'HTTP核心',
   'urllib3': 'HTTP庫',
-  'requests': 'HTTP客戶端',
+  'requests': 'HTTP用戶端',
   'uvicorn.access': '訪問日誌',
   'uvicorn.error': 'Uvicorn錯誤',
   'uvicorn': 'Uvicorn',

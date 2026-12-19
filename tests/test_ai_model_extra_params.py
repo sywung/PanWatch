@@ -189,7 +189,7 @@ def test_failover_chain_carries_each_models_extra_params(monkeypatch):
 
     made = []
 
-    def fake_make_client(base_url, api_key, model, proxy, extra_body=None):
+    def fake_make_client(base_url, api_key, model, proxy, extra_body=None, **_options):
         made.append((model, extra_body))
         return SimpleNamespace(model=model)
 
@@ -217,7 +217,7 @@ def test_failover_fallback_models_carry_their_own_extra_params(db, monkeypatch):
 
     made = []
 
-    def fake_make_client(base_url, api_key, model, proxy, extra_body=None):
+    def fake_make_client(base_url, api_key, model, proxy, extra_body=None, **_options):
         made.append((model, extra_body))
         return SimpleNamespace(model=model)
 

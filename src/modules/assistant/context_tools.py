@@ -18,6 +18,9 @@ from src.platform.runtime.config import Settings
 from .watch_request import UNSUPPORTED_LABELS, inspect_watch_request, original_user_text
 
 
+TW_MACRO_SOURCE_LABELS = {"vix": "台指 VIX", "ndc": "国发会景气指标"}
+
+
 def _time(value) -> str | None:
     if isinstance(value, datetime):
         return value.replace(tzinfo=UTC).isoformat() if value.tzinfo is None else value.isoformat()
@@ -56,6 +59,29 @@ def register_context_tools(registry, bind, tool_spec) -> None:
         items = await run_db_operation(bind, load)
         now = datetime.now(UTC)
         return ToolResult.success(summary=f"共 {len(items)} 个通知渠道；只能选择启用渠道，配置密钥不返回。", data={"items": items, "count": len(items)}, sources=[{"name": "PanWatch 通知渠道", "as_of": now.isoformat()}], observed_at=now)
+
+    async def get_tw_macro(request, arguments):
+        from src.modules.market import tw_macro
+
+        def load(db):
+            # 只读本机资料;过期时在背景补抓,不让对话等外部网站
+            stale = tw_macro.stale_sources(db)
+            tw_macro.ensure_fresh(db)
+            return tw_macro.build_summary(db), stale
+
+        macro, stale = await run_db_operation(bind, load)
+        vix = macro.get("vix") or {}
+        data = {**macro, "available": bool(macro), "stale_sources": stale}
+        # 没有资料也回 success:工具失败会中止整个任务,模型就没机会说明缺口
+        summary = tw_macro.format_macro_line(macro, "zh-CN") or "本机暂无台湾总经资料。"
+        if stale:
+            labels = "、".join(TW_MACRO_SOURCE_LABELS[key] for key in stale)
+            summary += f" {labels} 数据已过期或缺失，已在背景补抓，请注明资料日期并提示稍后再查。"
+        return ToolResult.success(
+            summary=summary, data=data,
+            sources=[{"name": "期交所台指 VIX／国发会景气指标", "as_of": vix.get("date")}],
+            observed_at=datetime.now(UTC),
+        )
 
     async def get_watchlist(request, arguments):
         market = arguments.get("market")
@@ -175,6 +201,7 @@ def register_context_tools(registry, bind, tool_spec) -> None:
         ("get_monitoring_health", "查询监控健康与通知投递", "读取价格提醒最近检查/成功时间、下次扫描、数据缺失、停用/到期/每日触发额度耗尽、分渠道待发/重试/失败记录。只读，不补发、不改额度；不覆盖 AI 金额预算或其他自动化。", {"limit": {"type": "integer", "minimum": 1, "maximum": 200}}, [], get_monitoring_health, True),
         ("check_watch_request", "检查关注请求与能力", "从用户原始请求识别标的/范围/期限/通知渠道及不支持条件；明确重试沿用前一用户请求，不接受模型改写。相对到期保留原锚点。", {}, [], check_watch_request, False),
         ("get_notification_channels", "查询通知渠道", "列出渠道 ID/名称/类型/启用/默认状态，不返回密钥；创建指定渠道提醒前查询。", {}, [], get_notification_channels, True),
+        ("get_tw_macro", "查询台湾 VIX 与总经", "读取台指 VIX（台湾恐慌指数／波动率指数，期交所日收盘与 20 日均）、国发会景气对策信号、领先指标与出口年增率。无需参数；不是盘中即时值，不含美国 VIX。", {}, [], get_tw_macro, False),
         ("get_watchlist", "查询自选股票", "读取真实自选库，包含市场代码；与持仓范围不同。", {"market": stock_schema["market"], "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, [], get_watchlist, True),
         ("get_research_history", "查询历史研究", "读取按市场和标的保存的历史建议、快照、报告及时间。包括过期建议并标注，不能冒充当前研究。", {**stock_schema, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, ["symbol"], get_research_history, True),
         ("get_stock_events", "查询公告事件", "读取 CN 股票公告事件及真实来源、发布时间和编号。HK/US 监管公告未覆盖。", {**stock_schema, "since_days": {"type": "integer", "minimum": 1, "maximum": 365}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, ["symbol"], get_stock_events, True),

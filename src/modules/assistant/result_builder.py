@@ -90,7 +90,7 @@ def _freshness(tool_name: str, data_time: datetime | None, *, date_only: bool = 
         if age_seconds <= 7 * 24 * 60 * 60:
             return "delayed"
         return "stale"
-    if tool_name == "get_kline_summary" and date_only:
+    if tool_name in {"get_kline_summary", "get_tw_macro"} and date_only:
         if age_days <= 4:
             return "fresh"
         if age_days <= 10:

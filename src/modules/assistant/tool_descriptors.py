@@ -262,6 +262,23 @@ PANWATCH_TOOL_DESCRIPTORS += tuple(
     )
 )
 
+PANWATCH_TOOL_DESCRIPTORS += (
+    ToolDescriptor(
+        tool_name="get_tw_macro",
+        title="查询台湾 VIX 与总经",
+        summary="读取台指 VIX、景气对策信号、领先指标与出口年增率。",
+        use_cases=["台湾的 VIX 多少", "台灣的 VIX 多少", "景氣燈號是什麼燈"],
+        # 工具搜索按字面匹配，简繁用词都要列
+        keywords=["VIX", "VIXTWN", "波动率", "波動率", "恐慌指数", "恐慌指數", "景气灯号", "景氣燈號",
+                  "总经", "總經", "出口"],
+        aliases=["台指 VIX", "台湾 VIX", "台灣 VIX", "台灣恐慌指數"],
+        domain="market_data",
+        capabilities=["get_tw_macro"],
+        data_freshness=ToolDataFreshness.NEAR_REAL_TIME,
+        output_summary="台指 VIX 日收盘与 20 日均、景气灯号分数、领先指标、出口年增率。",
+    ),
+)
+
 
 def localized_tool_descriptors(language: str) -> tuple[ToolDescriptor, ...]:
     """Expose search metadata in the same language as the model-facing tools."""

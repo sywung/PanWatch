@@ -494,6 +494,17 @@ def aggregate_progress(log_entries: list[dict]) -> dict:
         if started_at is None and ts:
             started_at = ts
 
+        if stage == "queue":
+            # 本機模型排隊：只顯示目前位置，不算分析階段。
+            if action == "queue_wait":
+                active_operations["queue"] = {
+                    "kind": "queue",
+                    "name": f"排隊等待本機模型（前面 {tags.get('ahead') or 1} 檔）",
+                }
+            else:
+                active_operations.pop("queue", None)
+            continue
+
         if not stage or stage not in stage_state:
             # LLM/工具事件不属于独立阶段，但需要保留当前活动操作，
             # 这样外部数据请求卡住时 UI 能显示具体工具名。

@@ -24,6 +24,16 @@ def _as_utc(value: datetime | None) -> datetime | None:
     return value.astimezone(timezone.utc)
 
 
+def is_run_expired(trace_id: str, created_at: datetime | None) -> bool:
+    """running 紀錄是否已超過安全時限；仍在本機模型隊伍中的分析不算過期。"""
+    created = _as_utc(created_at)
+    if created is None or (datetime.now(timezone.utc) - created).total_seconds() <= ACTIVE_RUN_TTL_SEC:
+        return False
+    from src.modules.automation.tradingagents.run_queue import is_tracked
+
+    return not is_tracked(trace_id)
+
+
 def start_agent_run(
     agent_name: str,
     trace_id: str,
@@ -153,8 +163,7 @@ def find_active_tradingagents_trace(db: Session, stock_symbol: str) -> str | Non
         .first()
     )
     if active_run and active_run.trace_id:
-        created_at = _as_utc(active_run.created_at)
-        if created_at is None or (now - created_at).total_seconds() <= ACTIVE_RUN_TTL_SEC:
+        if not is_run_expired(active_run.trace_id, active_run.created_at):
             return active_run.trace_id
         # 已超过整个任务安全窗口时，不能再被旧日志重新判成 running。
         return None

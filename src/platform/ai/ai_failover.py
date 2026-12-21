@@ -154,6 +154,10 @@ class FailoverAIClient:
         return self._primary.model
 
     @property
+    def extra_body(self) -> dict | None:
+        return self._primary.extra_body
+
+    @property
     def total_tokens_used(self) -> int:
         return sum(c.total_tokens_used for c, _ in self.candidates)
 

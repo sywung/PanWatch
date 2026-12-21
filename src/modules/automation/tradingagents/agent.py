@@ -22,6 +22,7 @@ from src.modules.automation.tradingagents.observability import (
 )
 from src.modules.automation.tradingagents.runtime_support import (
     VALID_ANALYSTS,
+    RunCancellationGuard,
     apply_compat_patches,
     bounded_tier_clients,
     build_ta_llm_config,
@@ -33,6 +34,7 @@ from src.modules.automation.tradingagents.data_context import (
 )
 from src.modules.automation.tradingagents.observability import PanWatchProgressHandler
 from src.modules.automation.tradingagents.decision import map_state_to_result
+from src.modules.automation.tradingagents.run_queue import LocalRunSlot, run_in_worker
 from src.modules.automation.tradingagents.toolkit_adapter import (
     panwatch_data_context,
     patch_route_to_vendor,
@@ -55,7 +57,7 @@ class TradingAgentsUnavailable(RuntimeError):
     """tradingagents 库未安装或上游 API 变更导致不可用。"""
 
 
-def _bounded_graph_class(graph_cls, *, api_key: str | None = None):
+def _bounded_graph_class(graph_cls, *, api_key: str | None = None, extra_body: dict | None = None):
     """让 TradingAgentsGraph 把请求边界传给 LangChain LLM 客户端。
 
     TradingAgents 0.7 通过 create_tier_client 构造两个模型。
@@ -64,7 +66,7 @@ def _bounded_graph_class(graph_cls, *, api_key: str | None = None):
 
     class BoundedTradingAgentsGraph(graph_cls):
         def __init__(self, *args, **kwargs):
-            with bounded_tier_clients(api_key):
+            with bounded_tier_clients(api_key, extra_body):
                 super().__init__(*args, **kwargs)
 
     BoundedTradingAgentsGraph.__name__ = (
@@ -126,6 +128,39 @@ class TradingAgentsAgent(BaseAgent):
 
         # 软依赖检测
         self._available, self._import_error = self._check_availability()
+
+    async def run(self, context: AgentContext) -> AnalysisResult:
+        """本機模型一次只跑一檔；排隊在抓資料與計時之前，行情不會因等待而過期。"""
+        if not context.watchlist or self._has_cached_report(context):
+            return await super().run(context)
+
+        stock = context.watchlist[0]
+        trace_id = getattr(context, "_trace_id", "")
+        if not isinstance(trace_id, str) or not trace_id:
+            trace_id = self._make_trace_id(stock.symbol)
+            setattr(context, "_trace_id", trace_id)
+        slot = LocalRunSlot(context.ai_client.base_url, trace_id)
+        progress = PanWatchProgressHandler(trace_id, self.name)
+        waited = False
+
+        def on_wait(ahead: int) -> None:
+            nonlocal waited
+            waited = True
+            progress.emit("queue", "queue_wait", ahead=ahead)
+
+        await slot.acquire(on_wait)
+        try:
+            if waited:
+                progress.emit("queue", "queue_end")
+            setattr(context, "_ta_run_slot", slot)
+            return await super().run(context)
+        finally:
+            slot.release()
+
+    def _has_cached_report(self, context: AgentContext) -> bool:
+        if getattr(context, "_force_refresh", False):
+            return False
+        return self._try_cache_hit(context.watchlist[0], context.report_language) is not None
 
     # ---- BaseAgent 抽象方法 ----
 
@@ -359,7 +394,8 @@ class TradingAgentsAgent(BaseAgent):
         # 5) 同步阻塞,丢到线程池;加硬超时防卡死
         try:
             ta_result = await asyncio.wait_for(
-                asyncio.to_thread(
+                run_in_worker(
+                    getattr(context, "_ta_run_slot", None),
                     self._run_tradingagents_sync,
                     ai_client=context.ai_client,
                     symbol=stock.symbol,
@@ -570,23 +606,30 @@ class TradingAgentsAgent(BaseAgent):
 
         # patch + 数据上下文,确保 TradingAgents 调 route_to_vendor 时拿到 PanWatch 数据
         trace_id_for_ctx = getattr(progress_handler, "trace_id", "") if progress_handler else ""
+        handlers = [progress_handler] if progress_handler else []
+        if cancel_event is not None:
+            handlers.append(RunCancellationGuard(cancel_event))
         with patch_route_to_vendor(), panwatch_data_context(
             panwatch_data,
             trace_id=trace_id_for_ctx,
             cancel_event=cancel_event,
         ):
-            graph = _bounded_graph_class(TradingAgentsGraph, api_key=ai_client.api_key or "panwatch-local")(
+            graph = _bounded_graph_class(
+                TradingAgentsGraph,
+                api_key=ai_client.api_key or "panwatch-local",
+                extra_body=getattr(ai_client, "extra_body", None),
+            )(
                 selected_analysts=ta_config["selected_analysts"],
                 debug=False,
                 config=ta_config,
                 # callbacks 接受 langchain BaseCallbackHandler 列表;LLM 级别用
-                callbacks=[progress_handler] if progress_handler else None,
+                callbacks=handlers or None,
             )
 
             # 注入 LangGraph 节点级 callbacks(propagator.get_graph_args 默认 callbacks=None,
             # 不会触发 on_chain_start/end → 进度条永远卡 pending)
-            if progress_handler is not None:
-                self._inject_graph_callbacks(graph, progress_handler)
+            for handler in handlers:
+                self._inject_graph_callbacks(graph, handler)
 
             # 0.5.0 原生提供 instrument_context；标的元数据不应污染 past_context。
             if stock_metadata_context:

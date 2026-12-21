@@ -24,7 +24,7 @@ from src.modules.automation.agent_catalog import (
     AGENT_KIND_WORKFLOW,
     infer_agent_kind,
 )
-from src.modules.automation.agent_runs import ACTIVE_RUN_TTL_SEC, _as_utc
+from src.modules.automation.agent_runs import ACTIVE_RUN_TTL_SEC, _as_utc, is_run_expired
 from src.modules.research.orchestration.models import ResearchRun
 
 logger = logging.getLogger(__name__)
@@ -557,8 +557,7 @@ def find_running_for_stock(
     # (server 重启 / 工作线程死掉),前端可据此 reset 到 idle 允许重新分析
     status = run.status if run else "running"
     if status == "running":
-        created_at = _as_utc(run.created_at) if run else None
-        if created_at and (datetime.now(timezone.utc) - created_at).total_seconds() > ACTIVE_RUN_TTL_SEC:
+        if run and is_run_expired(trace_id, run.created_at):
             status = "stale"
         last_ts = latest_log.timestamp
         if status == "running" and last_ts and last_ts.tzinfo is None:
@@ -844,7 +843,7 @@ def get_run_progress(trace_id: str, db: Session = Depends(get_db)):
                     float(progress.get("elapsed_sec") or 0),
                     (datetime.now(timezone.utc) - created_at).total_seconds(),
                 )
-                if progress["elapsed_sec"] > ACTIVE_RUN_TTL_SEC:
+                if is_run_expired(trace_id, run.created_at):
                     status = "stale"
     elif log_dicts:
         # 检测"僵尸 running":server 重启 / 工作线程死掉时,日志还在但任务已不在跑。

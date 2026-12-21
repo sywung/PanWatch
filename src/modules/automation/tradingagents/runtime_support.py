@@ -15,15 +15,23 @@ import os
 import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from src.platform.ai.ai_client import AIClient
 
+try:
+    from langchain_core.callbacks import BaseCallbackHandler as _LCBaseCallbackHandler
+except ImportError:  # tradingagents 未安装时仍允许 import 本模块
+    _LCBaseCallbackHandler = object  # type: ignore[assignment,misc]
+
 logger = logging.getLogger(__name__)
 
 # 这是 Agent 入口允许依赖的稳定运行时接口；兼容补丁实现留在本文件下半部。
 __all__ = [
+    "AnalysisCancelled",
+    "RunCancellationGuard",
     "VALID_ANALYSTS",
     "apply_compat_patches",
     "build_ta_llm_config",
@@ -151,14 +159,43 @@ def build_ta_llm_config(
     return config
 
 
+class AnalysisCancelled(RuntimeError):
+    """分析已逾時或取消，背景流程應立即停止。"""
+
+
+class RunCancellationGuard(_LCBaseCallbackHandler):
+    """取消後在下一個節點／模型／工具開始前中止整個 LangGraph。
+
+    執行緒無法被外部強制結束，因此正在進行的那一次模型呼叫仍會跑完（受
+    llm_timeout_seconds 限制）。與進度 handler 分開，是因為 raise_error 會讓
+    該 handler 的任何例外都中斷分析，寫進度日誌失敗不該有這種後果。
+    """
+
+    raise_error = True
+
+    def __init__(self, cancel_event: threading.Event):
+        super().__init__()
+        self._cancel_event = cancel_event
+
+    def _check(self, *_args, **_kwargs) -> None:
+        if self._cancel_event.is_set():
+            raise AnalysisCancelled("分析已取消")
+
+    on_chain_start = _check
+    on_chat_model_start = _check
+    on_llm_start = _check
+    on_tool_start = _check
+
+
 _tier_api_key: ContextVar[str | None] = ContextVar("tradingagents_api_key", default=None)
+_tier_extra_body: ContextVar[dict | None] = ContextVar("tradingagents_extra_body", default=None)
 _tier_patch_lock = threading.RLock()
 _tier_patch_users = 0
 _real_create_tier_client = None
 
 
 @contextmanager
-def bounded_tier_clients(api_key: str | None = None):
+def bounded_tier_clients(api_key: str | None = None, extra_body: dict | None = None):
     """Forward each graph's request timeout through v0.7's tier factory.
 
     The removed ``_get_provider_kwargs`` hook no longer bounds SDK requests.
@@ -168,6 +205,7 @@ def bounded_tier_clients(api_key: str | None = None):
     from tradingagents.graph import trading_graph
 
     token = _tier_api_key.set(api_key)
+    extra_token = _tier_extra_body.set(extra_body if isinstance(extra_body, dict) else None)
     global _tier_patch_users, _real_create_tier_client
     with _tier_patch_lock:
         if _tier_patch_users == 0:
@@ -182,7 +220,7 @@ def bounded_tier_clients(api_key: str | None = None):
                 key = _tier_api_key.get()
                 if key is not None:
                     extra["api_key"] = key or "panwatch-local"
-                return original(config, tier, **extra)
+                return _with_extra_body(original(config, tier, **extra), _tier_extra_body.get())
 
             trading_graph.create_tier_client = create_bounded_client
         _tier_patch_users += 1
@@ -190,10 +228,29 @@ def bounded_tier_clients(api_key: str | None = None):
         yield
     finally:
         _tier_api_key.reset(token)
+        _tier_extra_body.reset(extra_token)
         with _tier_patch_lock:
             _tier_patch_users -= 1
             if _tier_patch_users == 0:
                 trading_graph.create_tier_client = _real_create_tier_client
+
+
+def _with_extra_body(client, extra_body: dict | None):
+    """把模型設定的額外參數（例如關閉思考）帶進每次請求。
+
+    上游 client 的參數白名單不含 extra_body，所以改在它產生的 LangChain 模型上設定。
+    """
+    if not extra_body:
+        return client
+    build_llm = client.get_llm
+
+    def get_llm():
+        llm = build_llm()
+        llm.extra_body = deepcopy(extra_body)
+        return llm
+
+    client.get_llm = get_llm
+    return client
 
 
 # ============================================================================

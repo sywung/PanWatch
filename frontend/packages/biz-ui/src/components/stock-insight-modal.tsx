@@ -1737,6 +1737,7 @@ export default function StockInsightModal(props: {
                   symbol={symbol}
                   market={market}
                   initialInterval={klineInterval}
+                  stockName={resolvedName}
                 />
               </div>
             )}

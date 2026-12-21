@@ -16,6 +16,7 @@ export const pageLoaders = {
   mcpAccess: () => import('@/pages/McpAccess'),
   settings: () => import('@/pages/Settings'),
   analysisDetail: () => import('@/pages/AnalysisDetail'),
+  kline: () => import('@/pages/KlinePage'),
 } as const
 
 export type RouteKey = keyof typeof pageLoaders
@@ -36,6 +37,7 @@ export const routePages = {
   McpAccessPage: lazy(pageLoaders.mcpAccess),
   SettingsPage: lazy(pageLoaders.settings),
   AnalysisDetailPage: lazy(pageLoaders.analysisDetail),
+  KlinePage: lazy(pageLoaders.kline),
 } as const
 
 const routeMatchers: Array<{ key: RouteKey; matches: (pathname: string) => boolean }> = [
@@ -54,6 +56,7 @@ const routeMatchers: Array<{ key: RouteKey; matches: (pathname: string) => boole
   { key: 'mcpAccess', matches: pathname => pathname === '/mcp-access' },
   { key: 'settings', matches: pathname => pathname === '/settings' },
   { key: 'analysisDetail', matches: pathname => pathname.startsWith('/analysis/') },
+  { key: 'kline', matches: pathname => pathname.startsWith('/kline/') },
 ]
 
 export function resolveRouteKey(pathname: string): RouteKey | null {

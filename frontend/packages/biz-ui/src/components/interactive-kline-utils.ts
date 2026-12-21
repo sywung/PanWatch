@@ -103,6 +103,7 @@ export function shiftLogicalRange(range: LogicalRange, added: number): LogicalRa
 }
 
 export type PaneKey = 'main' | 'macd' | 'rsi' | 'kd' | 'obv' | 'dispersion'
+export type SubPaneKey = Exclude<PaneKey, 'main'>
 export type PaneHeights = Record<PaneKey, number>
 
 export const PANE_HEIGHT_STORAGE_KEY = 'panwatch.kline.paneHeights'
@@ -117,23 +118,64 @@ export const DEFAULT_PANE_HEIGHTS: PaneHeights = {
   dispersion: 110,
 }
 
+/** The standalone page has room for a taller main chart and remembers its own heights. */
+export const PAGE_PANE_HEIGHT_STORAGE_KEY = 'panwatch.kline.page.paneHeights'
+export const PAGE_PANE_HEIGHTS: PaneHeights = { ...DEFAULT_PANE_HEIGHTS, main: 520 }
+
+export const PANE_ORDER_STORAGE_KEY = 'panwatch.kline.paneOrder'
+export const DEFAULT_PANE_ORDER: readonly SubPaneKey[] = ['macd', 'rsi', 'kd', 'obv', 'dispersion']
+
+/** Stored order first, then any pane it does not mention (e.g. added in a later version). */
+export function parsePaneOrder(raw: string | null): SubPaneKey[] {
+  let parsed: unknown = null
+  try {
+    parsed = raw ? JSON.parse(raw) : null
+  } catch {
+    // Fall through to the default order.
+  }
+  const stored = Array.isArray(parsed) ? parsed : []
+  const known = stored.filter((key): key is SubPaneKey => DEFAULT_PANE_ORDER.includes(key))
+  return Array.from(new Set([...known, ...DEFAULT_PANE_ORDER]))
+}
+
+/** Put `key` in the place of `target`, shifting the panes between them. */
+export function movePaneTo(order: readonly SubPaneKey[], key: string, target: SubPaneKey): SubPaneKey[] {
+  const from = order.findIndex(item => item === key)
+  const to = order.indexOf(target)
+  if (from < 0 || to < 0 || from === to) return [...order]
+  const next = order.filter(item => item !== key)
+  next.splice(to, 0, order[from])
+  return next
+}
+
+const KLINE_INTERVALS: readonly KlineInterval[] = ['1d', '1w', '1m', '5m', '15m', '30m', '60m']
+
+export function parseKlineInterval(value: string | null): KlineInterval | undefined {
+  return KLINE_INTERVALS.find(interval => interval === value)
+}
+
+export function klinePageUrl(symbol: string, market: string, interval: KlineInterval, name?: string): string {
+  const params = new URLSearchParams({ interval, ...(name ? { name } : {}) })
+  return `/kline/${encodeURIComponent(market)}/${encodeURIComponent(symbol)}?${params}`
+}
+
 export function clampPaneHeight(height: number): number {
   return Math.min(MAX_PANE_HEIGHT, Math.max(MIN_PANE_HEIGHT, Math.round(height)))
 }
 
-export function parsePaneHeights(raw: string | null): PaneHeights {
-  if (!raw) return { ...DEFAULT_PANE_HEIGHTS }
+export function parsePaneHeights(raw: string | null, defaults: PaneHeights = DEFAULT_PANE_HEIGHTS): PaneHeights {
+  if (!raw) return { ...defaults }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch {
-    return { ...DEFAULT_PANE_HEIGHTS }
+    return { ...defaults }
   }
-  if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PANE_HEIGHTS }
+  if (!parsed || typeof parsed !== 'object') return { ...defaults }
   const stored = parsed as Record<string, unknown>
-  const entries = (Object.keys(DEFAULT_PANE_HEIGHTS) as PaneKey[]).map(key => {
+  const entries = (Object.keys(defaults) as PaneKey[]).map(key => {
     const value = stored[key]
-    return [key, typeof value === 'number' && Number.isFinite(value) ? clampPaneHeight(value) : DEFAULT_PANE_HEIGHTS[key]]
+    return [key, typeof value === 'number' && Number.isFinite(value) ? clampPaneHeight(value) : defaults[key]]
   })
   return Object.fromEntries(entries) as PaneHeights
 }

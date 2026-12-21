@@ -107,7 +107,6 @@ export function createKlineTrendlinePrimitive(
         if (p1 && p2) lines.push({ x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y, selected: false, preview: true })
       }
       renderedLines = lines
-      requestUpdate?.()
     },
     paneViews: () => [paneView],
     updateData(nextDrawings: KlineDrawing[], nextPreview: TrendPreview, nextSelectedId: number | null) {
@@ -115,6 +114,8 @@ export function createKlineTrendlinePrimitive(
       preview = nextPreview
       selectedId = nextSelectedId
       this.updateAllViews()
+      // Only when the data changes: the chart calls updateAllViews on every paint, so asking there loops forever.
+      requestUpdate?.()
     },
   }
   return primitive

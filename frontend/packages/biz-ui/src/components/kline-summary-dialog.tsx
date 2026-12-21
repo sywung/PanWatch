@@ -248,7 +248,7 @@ export function KlineSummaryDialog({
 
         {showChart && symbol ? (
           <section className="space-y-3">
-            <InteractiveKline symbol={symbol} market={market} />
+            <InteractiveKline symbol={symbol} market={market} stockName={stockName} />
             {children}
           </section>
         ) : children}

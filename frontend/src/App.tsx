@@ -31,6 +31,7 @@ const {
   McpAccessPage,
   HistoryPage,
   AnalysisDetailPage,
+  KlinePage,
   PriceAlertsPage,
   PaperTradingPage,
   EvaluationsPage,
@@ -334,6 +335,7 @@ function App() {
               <Route path="/mcp-access" element={<McpAccessPage />} />
               <Route path="/settings" element={<SettingsPage onConnectPhone={openMobileConnection} />} />
               <Route path="/analysis/:symbol/:date" element={<AnalysisDetailPage />} />
+              <Route path="/kline/:market/:symbol" element={<KlinePage />} />
             </Routes>
           </Suspense>
         </RouteErrorBoundary>

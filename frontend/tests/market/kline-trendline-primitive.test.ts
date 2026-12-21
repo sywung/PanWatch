@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createKlineTrendlinePrimitive } from '@panwatch/biz-ui/components/kline-trendline-primitive'
 import type { KlineDrawing } from '@panwatch/biz-ui/components/kline-drawings'
 
@@ -40,5 +40,18 @@ describe('趨勢線 primitive 繪製', () => {
   it('scales the extension to the bitmap size on high-DPI screens', () => {
     const calls = render([trend('2026-10-02', 100, '2026-10-06', 150)], 2)
     expect(calls).toEqual([['moveTo', 0, 750], ['lineTo', 2000, -250]])
+  })
+
+  it('asks for a repaint when drawings change but not from the paint callback itself', () => {
+    const chart = { timeScale: () => ({ logicalToCoordinate: (logical: number) => logical }) }
+    const primitive = createKlineTrendlinePrimitive(
+      { priceToCoordinate: (price: number) => price }, chart, () => DATES, { line: '#000', selected: '#111' },
+    )
+    const requestUpdate = vi.fn()
+    primitive.attached({ requestUpdate })
+    primitive.updateAllViews()
+    expect(requestUpdate).not.toHaveBeenCalled()
+    primitive.updateData([trend('2026-10-02', 100, '2026-10-06', 150)], null, null)
+    expect(requestUpdate).toHaveBeenCalledOnce()
   })
 })

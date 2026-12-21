@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { ExternalLink, RefreshCw } from 'lucide-react'
 import { fetchAPI } from '@panwatch/api'
 import { Button } from '@panwatch/base-ui/components/ui/button'
 import { useTranslation } from 'react-i18next'
@@ -24,18 +24,26 @@ import {
   DEFAULT_PANE_HEIGHTS,
   doubledKlineRequestDays,
   isIntradayInterval,
+  klinePageUrl,
   klineRequestUrl,
   MAX_KLINE_DAYS,
+  movePaneTo,
+  PAGE_PANE_HEIGHT_STORAGE_KEY,
+  PAGE_PANE_HEIGHTS,
   PANE_HEIGHT_STORAGE_KEY,
+  PANE_ORDER_STORAGE_KEY,
   parseKlineTime,
   parsePaneHeights,
+  parsePaneOrder,
   shiftLogicalRange,
   visibleHighLow,
   type KlineInterval,
   type LogicalRange,
   type PaneHeights,
   type PaneKey,
+  type SubPaneKey,
 } from './interactive-kline-utils'
+import { createPaneHeader, type PaneHeader } from './kline-pane-header'
 import { createPaneResizer } from './kline-pane-resizer'
 import KlineDrawingToolbar from './KlineDrawingToolbar'
 import { useKlineDrawingController } from './use-kline-drawing-controller'
@@ -172,19 +180,19 @@ function computeRsi(closes: number[], period = 6): Array<number | null> {
 /** Shared right price-scale width so every pane's plot area spans the same x range. */
 const MIN_PRICE_SCALE_WIDTH = 72
 
-function readPaneHeights(): PaneHeights {
+function readStorage(key: string): string | null {
   try {
-    return parsePaneHeights(window.localStorage.getItem(PANE_HEIGHT_STORAGE_KEY))
+    return window.localStorage.getItem(key)
   } catch {
-    return { ...DEFAULT_PANE_HEIGHTS }
+    return null
   }
 }
 
-function savePaneHeights(heights: PaneHeights) {
+function writeStorage(key: string, value: unknown) {
   try {
-    window.localStorage.setItem(PANE_HEIGHT_STORAGE_KEY, JSON.stringify(heights))
+    window.localStorage.setItem(key, JSON.stringify(value))
   } catch {
-    // Heights still apply for this session when storage is unavailable.
+    // The layout still applies for this session when storage is unavailable.
   }
 }
 
@@ -215,7 +223,13 @@ export default function InteractiveKline(props: {
   market: string
   initialInterval?: KlineInterval
   initialDays?: number | string
+  /** Shown in the standalone page's title when the chart is opened there. */
+  stockName?: string
+  /** Rendered as its own page instead of inside a dialog. */
+  fullPage?: boolean
 }) {
+  const heightStorageKey = props.fullPage ? PAGE_PANE_HEIGHT_STORAGE_KEY : PANE_HEIGHT_STORAGE_KEY
+  const defaultHeights = props.fullPage ? PAGE_PANE_HEIGHTS : DEFAULT_PANE_HEIGHTS
   const { t, i18n } = useTranslation('bizUi')
   const marketColors = useMarketColors()
   const palette = useMemo(() => getMarketColorPalette(marketColors.effectiveScheme), [marketColors.effectiveScheme])
@@ -257,7 +271,10 @@ export default function InteractiveKline(props: {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const panesRef = useRef<HTMLDivElement | null>(null)
   const mainResizeRef = useRef<HTMLDivElement | null>(null)
-  const paneHeightsRef = useRef<PaneHeights>(readPaneHeights())
+  const paneHeightsRef = useRef<PaneHeights>(parsePaneHeights(readStorage(heightStorageKey), defaultHeights))
+  const paneOrderRef = useRef<SubPaneKey[]>(parsePaneOrder(readStorage(PANE_ORDER_STORAGE_KEY)))
+  // Rebuilding for an indicator toggle must not throw away where the user scrolled to.
+  const lastViewRef = useRef<{ klines: KlineItem[]; range: LogicalRange } | null>(null)
   const chanCacheRef = useRef<Record<string, ChanResponse>>({})
   const loadGenerationRef = useRef(0)
   const loadingRef = useRef(false)
@@ -474,13 +491,13 @@ export default function InteractiveKline(props: {
         onResize: apply,
         onCommit: height => {
           paneHeightsRef.current = { ...paneHeightsRef.current, [key]: height }
-          savePaneHeights(paneHeightsRef.current)
+          writeStorage(heightStorageKey, paneHeightsRef.current)
         },
         onReset: () => {
-          const height = DEFAULT_PANE_HEIGHTS[key]
+          const height = defaultHeights[key]
           apply(height)
           paneHeightsRef.current = { ...paneHeightsRef.current, [key]: height }
-          savePaneHeights(paneHeightsRef.current)
+          writeStorage(heightStorageKey, paneHeightsRef.current)
         },
       })
       parent.appendChild(resizer.element)
@@ -610,20 +627,46 @@ export default function InteractiveKline(props: {
       const item = subCharts.find(entry => entry.chart === subChart)
       if (item) item.crosshair = { series: crosshairSeries, values }
     }
-    const createPane = (key: PaneKey, title: string, margins?: { top: number; bottom: number }) => {
+    const paneViews = new Map<SubPaneKey, { wrap: HTMLElement; header: PaneHeader }>()
+    // Reordering only moves DOM nodes, so zoom and scroll position survive.
+    const layoutPanes = () => {
+      const visible = paneOrderRef.current.filter(key => paneViews.has(key))
+      visible.forEach((key, index) => {
+        const view = paneViews.get(key)!
+        panesEl?.appendChild(view.wrap)
+        view.header.setMovable(index > 0, index < visible.length - 1)
+      })
+      return visible
+    }
+    const movePane = (key: string, target: SubPaneKey | undefined) => {
+      if (!target) return
+      paneOrderRef.current = movePaneTo(paneOrderRef.current, key, target)
+      writeStorage(PANE_ORDER_STORAGE_KEY, paneOrderRef.current)
+      layoutPanes()
+    }
+    const createPane = (key: SubPaneKey, title: string, margins?: { top: number; bottom: number }) => {
       if (!panesEl) return null
       const height = heights[key]
       const pane = document.createElement('section')
       pane.className = 'overflow-hidden rounded-xl border border-border/50'
-      const heading = document.createElement('div')
-      heading.className = 'border-b border-border/40 bg-accent/15 px-2.5 py-1 text-[11px] text-muted-foreground'
-      heading.textContent = title
       const plot = document.createElement('div')
       plot.className = 'w-full'
       plot.style.height = `${height}px`
       const paneWrap = document.createElement('div')
       paneWrap.append(pane)
-      pane.append(heading, plot)
+      const header = createPaneHeader(paneWrap, {
+        paneKey: key,
+        title,
+        labels: { drag: tr('pane.drag'), up: tr('pane.up'), down: tr('pane.down'), close: tr('pane.close') },
+        onMove: offset => {
+          const visible = paneOrderRef.current.filter(item => paneViews.has(item))
+          movePane(key, visible[visible.indexOf(key) + offset])
+        },
+        onDrop: dragged => movePane(dragged, key),
+        onClose: () => setIndicator(key, false),
+      })
+      paneViews.set(key, { wrap: paneWrap, header })
+      pane.append(header.element, plot)
       panesEl.appendChild(paneWrap)
       const subChart = LW.createChart(plot, {
         width: plot.clientWidth,
@@ -743,6 +786,8 @@ export default function InteractiveKline(props: {
       }
     }
 
+    layoutPanes()
+
     // Keep every pane on the same logical (bar index) range, whichever pane the user drags or zooms.
     const allCharts = [chart, ...subCharts.map(item => item.chart)]
     let syncingRange = false
@@ -779,10 +824,14 @@ export default function InteractiveKline(props: {
       source.timeScale().subscribeVisibleLogicalRangeChange?.(handler)
       return { source, handler }
     })
-    const syncSubCrosshair = (time: unknown, idx: number | null | undefined) => {
-      for (const item of subCharts) {
+    const crosshairTargets = [
+      { chart, crosshair: { series: candleSeries, values: series.klines.map(k => k.close) as Array<number | null> } },
+      ...subCharts,
+    ]
+    const syncCrosshair = (source: any, time: unknown, idx: number | null | undefined) => {
+      for (const item of crosshairTargets) {
         const link = item.crosshair
-        if (!link) continue
+        if (!link || item.chart === source) continue
         const value = idx == null ? null : link.values[idx]
         try {
           if (time == null || value == null) item.chart.clearCrosshairPosition?.()
@@ -861,11 +910,25 @@ export default function InteractiveKline(props: {
       })
     }
     chart.timeScale().subscribeVisibleLogicalRangeChange?.(onVisibleLogicalRangeChange)
-    const onCrosshairMove = (param: any) => {
+    // Whichever pane the pointer is on drives the others. Moving a crosshair from code, or scrolling
+    // a pane that shows one, can also emit events; those must not take over from the hovered pane.
+    let hoveredChart: any = null
+    let syncingCrosshair = false
+    const onCrosshairMove = (source: any, param: any) => {
+      if (syncingCrosshair) return
+      if (param?.sourceEvent && param.point) hoveredChart = source
+      if (hoveredChart && hoveredChart !== source) return
       const point = param?.point
-      drawingChart.onCrosshairMove(param)
+      if (!point) hoveredChart = null
+      const fromMain = source === chart
+      if (fromMain) drawingChart.onCrosshairMove(param)
       const dateKey = crosshairDateKey(param?.time, intraday)
-      syncSubCrosshair(point && dateKey ? param.time : null, dateKey ? indexByDate.get(dateKey) : null)
+      syncingCrosshair = true
+      try {
+        syncCrosshair(source, point && dateKey ? param.time : null, dateKey ? indexByDate.get(dateKey) : null)
+      } finally {
+        syncingCrosshair = false
+      }
       if (!point || !dateKey || !series.klines.length) {
         setHoverTip(prev => (prev.visible ? { visible: false, x: 0, y: 0, row: null } : prev))
         return
@@ -874,7 +937,7 @@ export default function InteractiveKline(props: {
         point.x >= 0 &&
         point.y >= 0 &&
         point.x <= container.clientWidth &&
-        point.y <= container.clientHeight
+        (!fromMain || point.y <= container.clientHeight)
       if (!inBounds) {
         setHoverTip(prev => (prev.visible ? { visible: false, x: 0, y: 0, row: null } : prev))
         return
@@ -889,7 +952,8 @@ export default function InteractiveKline(props: {
       const tooltipWidth = 340
       const tooltipHeight = 230
       let x = point.x + 12
-      let y = point.y + 12
+      // From a lower pane the pointer's height means nothing here: pin the readout to the top.
+      let y = fromMain ? point.y + 12 : 6
       if (x + tooltipWidth > container.clientWidth - 6) x = point.x - tooltipWidth - 12
       if (y + tooltipHeight > container.clientHeight - 6) y = point.y - tooltipHeight - 12
       x = Math.max(6, Math.min(x, Math.max(6, container.clientWidth - tooltipWidth - 6)))
@@ -924,7 +988,11 @@ export default function InteractiveKline(props: {
         },
       })
     }
-    chart.subscribeCrosshairMove?.(onCrosshairMove)
+    const crosshairHandlers = allCharts.map(source => {
+      const handler = (param: any) => onCrosshairMove(source, param)
+      source.subscribeCrosshairMove?.(handler)
+      return { source, handler }
+    })
     const onChartClick = (event: MouseEvent) => {
       const timeScale = chart.timeScale()
       const paneHeight = container.clientHeight - Number(timeScale.height?.() ?? 0)
@@ -948,6 +1016,8 @@ export default function InteractiveKline(props: {
       chart.timeScale().setVisibleLogicalRange(shiftLogicalRange(pendingRange, pendingRangeShiftRef.current))
       pendingRangeRef.current = null
       pendingRangeShiftRef.current = 0
+    } else if (lastViewRef.current?.klines === series.klines) {
+      chart.timeScale().setVisibleLogicalRange(lastViewRef.current.range)
     } else {
       const from = Math.max(0, total - defaultBars)
       const to = Math.max(total - 1, 0)
@@ -961,7 +1031,10 @@ export default function InteractiveKline(props: {
       for (const cleanup of resizerCleanups) cleanup()
       chart.timeScale().unsubscribeVisibleLogicalRangeChange?.(onLogicalRangeChange)
       chart.timeScale().unsubscribeVisibleLogicalRangeChange?.(onVisibleLogicalRangeChange)
-      chart.unsubscribeCrosshairMove?.(onCrosshairMove)
+      for (const { source, handler } of crosshairHandlers) source.unsubscribeCrosshairMove?.(handler)
+      for (const { header } of paneViews.values()) header.cleanup()
+      const range = chart.timeScale().getVisibleLogicalRange?.()
+      lastViewRef.current = range ? { klines: series.klines, range: { from: range.from, to: range.to } } : null
       container.removeEventListener('click', onChartClick)
       drawingChart.cleanup()
       try {
@@ -1057,6 +1130,14 @@ export default function InteractiveKline(props: {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">{tr('refresh')}</span>
           </Button>
+          {props.fullPage ? null : (
+            <Button asChild variant="secondary" size="sm" className="h-8">
+              <a href={klinePageUrl(props.symbol, props.market, interval, props.stockName)} target="_blank" rel="noreferrer">
+                <ExternalLink className="w-3.5 h-3.5" />
+                {tr('openPage')}
+              </a>
+            </Button>
+          )}
         </div>
       </div>
 

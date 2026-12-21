@@ -20,7 +20,12 @@ describe('route page loaders', () => {
       'mcpAccess',
       'settings',
       'analysisDetail',
+      'kline',
     ])
+  })
+
+  it('resolves the standalone kline page', () => {
+    expect(resolveRouteKey('/kline/TW/2330')).toBe('kline')
   })
 
   it('resolves the standalone MCP page route', () => {

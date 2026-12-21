@@ -94,7 +94,7 @@ def test_tw_hot_stocks_by_turnover(offline_tw):
     values = [r["turnover"] for r in rows]
     assert values == sorted(values, reverse=True)
     assert "730123" not in {r["symbol"] for r in tw_hot_stocks(mode="turnover", limit=50)}  # 权证排除
-    keys = {"symbol", "name", "market", "price", "change_pct", "turnover", "volume"}
+    keys = {"symbol", "name", "market", "price", "change_pct", "turnover", "volume", "trade_date"}
     assert keys <= set(rows[0])
 
 

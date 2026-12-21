@@ -15,7 +15,7 @@ def _change_pct(close, change) -> float:
     return delta / (price - delta) * 100
 
 
-def _row(symbol, name, close, change, turnover, volume) -> dict | None:
+def _row(symbol, name, close, change, turnover, volume, trade_date) -> dict | None:
     code = str(symbol or "").strip().upper()
     price = tw_bulk.number(close)
     if not tw_bulk.valid_code(code) or price is None:
@@ -28,6 +28,7 @@ def _row(symbol, name, close, change, turnover, volume) -> dict | None:
         "change_pct": _change_pct(close, change),
         "turnover": tw_bulk.number(turnover) or 0.0,
         "volume": tw_bulk.number(volume) or 0.0,
+        "trade_date": tw_bulk.tw_date(trade_date),
     }
 
 
@@ -40,6 +41,7 @@ def tw_hot_stocks(mode: str, limit: int) -> list[dict]:
         item = _row(
             raw.get("Code"), raw.get("Name"), raw.get("ClosingPrice"),
             raw.get("Change"), raw.get("TradeValue"), raw.get("TradeVolume"),
+            raw.get("Date"),
         )
         if item:
             rows.append(item)
@@ -47,6 +49,7 @@ def tw_hot_stocks(mode: str, limit: int) -> list[dict]:
         item = _row(
             raw.get("SecuritiesCompanyCode"), raw.get("CompanyName"), raw.get("Close"),
             raw.get("Change"), raw.get("TransactionAmount"), raw.get("TradingShares"),
+            raw.get("Date"),
         )
         if item:
             rows.append(item)

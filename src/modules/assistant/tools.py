@@ -29,6 +29,7 @@ from src.modules.market.price_alert_service import (
     nonnegative_integer,
     parse_expire_at,
 )
+from src.modules.market.tw_discovery import tw_hot_stocks
 from src.modules.portfolio import build_portfolio_service
 from src.modules.strategy.strategy_engine import list_strategy_signals
 from src.platform.marketdata.collectors.discovery_collector import (
@@ -142,6 +143,34 @@ def _hot_stock_payload(item: object) -> dict[str, object]:
         "turnover": getattr(item, "turnover", None),
         "volume": getattr(item, "volume", None),
     }
+
+
+async def _tw_hot_stocks_result(mode: str, limit: int) -> ToolResult:
+    """台股熱門榜走證交所／櫃買盤後資料；官方更新有延遲，須標明資料日期。"""
+    try:
+        items = await asyncio.to_thread(tw_hot_stocks, mode=mode, limit=limit)
+    except Exception:  # noqa: BLE001 - provider failures become controlled results
+        items = []
+    if not items:
+        return ToolResult.failure(
+            summary="台股盘后热门股票数据暂时不可用。", error_code="hot_stocks_unavailable"
+        )
+    trade_dates = sorted({item["trade_date"] for item in items if item.get("trade_date")})
+    return ToolResult.success(
+        summary=(
+            f"找到 {len(items)} 个台股热门股票，盘后数据日期 "
+            f"{'、'.join(trade_dates) or '未知'}。若早于今天，不能视为今日行情。"
+        ),
+        data={
+            "market": MarketCode.TW.value,
+            "mode": mode,
+            "count": len(items),
+            "trade_dates": trade_dates,
+            "items": items,
+        },
+        sources=[{"name": "TWSE/TPEx 盘后数据"}],
+        observed_at=datetime.now(UTC),
+    )
 
 
 def _hot_board_payload(item: object) -> dict[str, object]:
@@ -548,6 +577,8 @@ def build_panwatch_tool_registry(session: Session) -> ToolRegistry:
             return ToolResult.failure(
                 summary="热门股票条数必须是数字。", error_code="limit_invalid"
             )
+        if market is MarketCode.TW:
+            return await _tw_hot_stocks_result(mode, limit)
         try:
             items = await _discovery_collector().fetch_hot_stocks(
                 market=market.value, mode=mode, limit=limit

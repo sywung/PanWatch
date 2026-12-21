@@ -681,3 +681,48 @@ def test_delete_price_alert_removes_rule_and_its_hits():
     assert session.query(PriceAlertHit).count() == 0
     session.close()
     engine.dispose()
+
+
+def test_hot_stocks_uses_official_source_for_tw_with_trade_date(monkeypatch):
+    """東方財富沒有台股榜單，台股須走證交所／櫃買盤後資料並標明資料日期。"""
+    engine, session = _session()
+    calls = []
+
+    def _tw_hot_stocks(mode, limit):
+        calls.append((mode, limit))
+        return [
+            {
+                "symbol": "4526", "market": "TW", "name": "東台", "price": 40.15,
+                "change_pct": 10.0, "turnover": 170893560.0, "volume": 4269933.0,
+                "trade_date": "2026-12-18",
+            }
+        ]
+
+    monkeypatch.setattr(assistant_tools, "tw_hot_stocks", _tw_hot_stocks)
+    registry = assistant_tools.build_panwatch_tool_registry(session)
+
+    result = asyncio.run(
+        registry.execute(
+            "get_hot_stocks", _request(), {"market": "TW", "mode": "gainers", "limit": 5}
+        )
+    )
+
+    assert calls == [("gainers", 5)]
+    assert result.data["items"][0]["symbol"] == "4526"
+    assert result.data["items"][0]["trade_date"] == "2026-12-18"
+    assert result.data["trade_dates"] == ["2026-12-18"]
+    assert "2026-12-18" in result.summary
+    session.close()
+
+
+def test_hot_stocks_reports_unavailable_when_tw_source_is_empty(monkeypatch):
+    engine, session = _session()
+    monkeypatch.setattr(assistant_tools, "tw_hot_stocks", lambda mode, limit: [])
+    registry = assistant_tools.build_panwatch_tool_registry(session)
+
+    result = asyncio.run(
+        registry.execute("get_hot_stocks", _request(), {"market": "TW"})
+    )
+
+    assert result.error_code == "hot_stocks_unavailable"
+    session.close()

@@ -245,6 +245,54 @@ def test_intraday_incomplete_response_returns_empty(monkeypatch):
     assert yd.YuantaDataKlineVendor().fetch_intraday("2330", "5m", CFG) == []
 
 
+def _fetch_state(provisional=0, pending=0, outside_retention=0):
+    return {"provisional": provisional, "pending": pending, "outside_retention": outside_retention}
+
+
+@pytest.mark.parametrize(("clock", "last_bar", "state", "accepted"), [
+    ((11, 1), (11, 0), _fetch_state(provisional=1), True),      # 今天的快照剛抓過
+    ((11, 1), (9, 30), _fetch_state(provisional=1), True),      # 冷門股很久沒成交，資料仍是最新
+    ((11, 1), (10, 50), _fetch_state(pending=1), True),         # 正在重抓，舊資料仍比 Yahoo 新
+    ((11, 1), (10, 40), _fetch_state(pending=1), False),        # 舊資料太舊
+    ((13, 50), (13, 25), _fetch_state(pending=1), True),        # 收盤後到定案前以 13:30 計算
+    ((14, 5), (13, 25), _fetch_state(provisional=1), True),
+    ((14, 5), (13, 25), _fetch_state(pending=1), False),        # 定案後無法確定缺的是今天
+    ((11, 1), (11, 0), _fetch_state(provisional=1, pending=1), False),  # 歷史也有缺
+    ((11, 1), (11, 0), _fetch_state(pending=2), False),
+    ((11, 1), (11, 0), _fetch_state(provisional=1, outside_retention=3), False),
+    ((11, 1), (11, 0), None, False),
+])
+def test_intraday_accepts_only_todays_unfinished_bars(clock, last_bar, state, accepted, monkeypatch):
+    payload = {"complete": False, "bars": [
+        _bar(_utc_for_local("2026-10-02", 13, 25)), _bar(_utc_for_local("2026-10-05", *last_bar))]}
+    if state is not None:
+        payload["fetch"] = state
+    install_http(monkeypatch, lambda url, kw: (
+        _symbols_response(_market_row()) if url.endswith("/symbols") else Response(200, payload)
+    ))
+    monkeypatch.setattr(yd, "_now", lambda: datetime(2026, 10, 5, *clock, tzinfo=TW))
+    bars = yd.YuantaDataKlineVendor().fetch_intraday("2330", "5m", CFG)
+    assert len(bars) == (2 if accepted else 0)
+    if accepted:
+        assert bars[-1].date == "2026-10-05 {:02d}:{:02d}".format(*last_bar)
+
+
+@pytest.mark.parametrize(("now", "configured", "wait"), [
+    (datetime(2026, 10, 5, 10, tzinfo=TW), 0, 4),
+    (datetime(2026, 10, 5, 10, tzinfo=TW), 12, 12),
+    (datetime(2026, 10, 5, 15, tzinfo=TW), 0, 0),
+    (datetime(2026, 10, 10, 10, tzinfo=TW), 0, 0),
+])
+def test_intraday_waits_for_refetch_only_during_session(now, configured, wait, monkeypatch):
+    calls = install_http(monkeypatch, lambda url, kw: (
+        _symbols_response(_market_row()) if url.endswith("/symbols") else
+        Response(200, {"complete": True, "bars": []})
+    ))
+    monkeypatch.setattr(yd, "_now", lambda: now)
+    yd.YuantaDataKlineVendor().fetch_intraday("2330", "5m", {**CFG, "wait_seconds": configured})
+    assert next(call for call in calls if "/bars/" in call["url"])["params"]["wait"] == wait
+
+
 @pytest.mark.parametrize("now", [
     datetime(2026, 10, 5, 10, tzinfo=TW),  # Monday in session
 ])

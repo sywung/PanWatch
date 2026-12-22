@@ -33,6 +33,35 @@ export function visibleHighLow(
   return { high, low }
 }
 
+type RefreshBar = { date: string; open: number; close: number; high: number; low: number; volume: number }
+
+/** Whether a background refresh brought anything new; only the tail of an intraday series moves. */
+export function klinesChanged(previous: RefreshBar[], next: RefreshBar[]): boolean {
+  if (previous.length !== next.length) return true
+  const a = previous[previous.length - 1]
+  const b = next[next.length - 1]
+  if (!a || !b) return false
+  return a.date !== b.date || a.open !== b.open || a.close !== b.close
+    || a.high !== b.high || a.low !== b.low || a.volume !== b.volume
+}
+
+/** Same bars on screen after a refresh; a view showing the latest bar follows the new ones. */
+export function rangeAfterRefresh(
+  previous: { date: string }[],
+  next: { date: string }[],
+  range: { from: number; to: number },
+): { from: number; to: number } {
+  const lastIndex = previous.length - 1
+  if (lastIndex < 0 || !next.length) return range
+  const followsLatest = range.to >= lastIndex
+  const anchor = followsLatest ? lastIndex : Math.max(0, Math.round(range.from))
+  const nextIndex = followsLatest
+    ? next.length - 1
+    : next.findIndex(bar => bar.date === previous[anchor].date)
+  const shift = nextIndex < 0 ? 0 : nextIndex - anchor
+  return { from: range.from + shift, to: range.to + shift }
+}
+
 export const MAX_KLINE_DAYS = 5200
 
 export function doubledKlineRequestDays(requestedDays: number, maxDays = MAX_KLINE_DAYS): number {

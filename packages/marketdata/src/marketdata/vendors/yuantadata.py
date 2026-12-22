@@ -22,6 +22,14 @@ _NEGATIVE_CACHE_SECONDS = 600.0
 _QUOTE_BATCH_SIZE = 50
 # 指数报价代码(2026-10-07 实测):不在商品清单,必须指定 market。
 _INDEX_CODES = {"TWII": ("IX0001", "TSE", "加權指數"), "TPEX": ("IX0043", "OTC", "櫃買指數")}
+_SESSION_OPEN = dt_time(9, 0)
+_SESSION_CLOSE = dt_time(13, 30)
+# yuantaData 在此時間後重抓的當日分 K 才算定案
+_INTRADAY_FINAL = dt_time(14, 0)
+# 盤中等待當日分 K 重抓的秒數（通常 1～3 秒完成）
+_SESSION_WAIT_SECONDS = 4
+# 重抓未完成時，已存的最後一根在此範圍內仍比延遲約 20 分鐘的 Yahoo 新
+_MAX_PENDING_LAG = timedelta(minutes=15)
 _INTRADAY_INTERVALS = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "60m": 60}
 
 
@@ -247,6 +255,25 @@ def _aggregate(bars: list[Bar], minutes: int) -> list[Bar]:
     return result
 
 
+def _today_is_unsettled(now: datetime) -> bool:
+    return now.weekday() < 5 and _SESSION_OPEN <= now.time() < _INTRADAY_FINAL
+
+
+def _only_today_unfinished(payload: dict, bars: list[Bar], now: datetime) -> bool:
+    """complete=false 是否只因為今天還沒定案；歷史有缺漏時回 False，交給下一個來源。"""
+    fetch = payload.get("fetch")
+    if not isinstance(fetch, dict) or not bars or fetch.get("outside_retention") != 0:
+        return False
+    state = (fetch.get("provisional"), fetch.get("pending"))
+    if state == (1, 0):  # 今天的盤中快照剛抓過
+        return True
+    # 定案前今天必為 provisional 或 pending，所以唯一的 pending 就是今天正在重抓
+    if state != (0, 1) or not _today_is_unsettled(now):
+        return False
+    last = datetime.strptime(bars[-1].date, "%Y-%m-%d %H:%M").replace(tzinfo=_TAIPEI)
+    return min(now, datetime.combine(now.date(), _SESSION_CLOSE, tzinfo=_TAIPEI)) - last <= _MAX_PENDING_LAG
+
+
 def _missing_today_during_session(bars: list[Bar]) -> bool:
     now = _now().astimezone(_TAIPEI)
     return (
@@ -401,11 +428,15 @@ class YuantaDataKlineVendor(KlineVendor):
         start, end = _local_range(now.date() - timedelta(days=lookback_days),
                                   now.date() + timedelta(days=1))
         timeframe = "1m" if interval == "1m" else "5m"
+        if _today_is_unsettled(now):
+            config = {**config, "wait_seconds": max(_wait_seconds(config), _SESSION_WAIT_SECONDS)}
         payload = _bars_response(code, market, timeframe, start, end, config)
-        if not isinstance(payload, dict) or payload.get("complete") is not True:
+        if not isinstance(payload, dict):
             return []
         bars = sorted(_bar_rows(payload, intraday=True), key=lambda bar: bar.date)
         if not bars:
+            return []
+        if payload.get("complete") is not True and not _only_today_unfinished(payload, bars, now):
             return []
         if target_minutes > 5:
             bars = _aggregate(bars, target_minutes)

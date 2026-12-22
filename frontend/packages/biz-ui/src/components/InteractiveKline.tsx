@@ -26,6 +26,7 @@ import {
   isIntradayInterval,
   klinePageUrl,
   klineRequestUrl,
+  klinesChanged,
   MAX_KLINE_DAYS,
   movePaneTo,
   PAGE_PANE_HEIGHT_STORAGE_KEY,
@@ -35,6 +36,7 @@ import {
   parseKlineTime,
   parsePaneHeights,
   parsePaneOrder,
+  rangeAfterRefresh,
   shiftLogicalRange,
   visibleHighLow,
   type KlineInterval,
@@ -180,6 +182,7 @@ function computeRsi(closes: number[], period = 6): Array<number | null> {
 /** Shared right price-scale width so every pane's plot area spans the same x range. */
 const MIN_PRICE_SCALE_WIDTH = 72
 const RIGHT_GAP_BARS = 3
+const INTRADAY_REFRESH_MS = 60_000
 const HOVER_TIP_STORAGE_KEY = 'panwatch.kline.hoverTip'
 const HIDE_LAST_VALUE_OPTIONS = { lastValueVisible: false, priceLineVisible: false }
 
@@ -313,6 +316,7 @@ export default function InteractiveKline(props: {
   const expansionRef = useRef({ requestedDays: fixedDays, loading: false, canLoad: false, reachedEarliest: false })
   const pendingRangeRef = useRef<LogicalRange | null>(null)
   const pendingRangeShiftRef = useRef(0)
+  const refreshedRef = useRef(false)
 
   useEffect(() => {
     try {
@@ -363,6 +367,7 @@ export default function InteractiveKline(props: {
     expansionRef.current = { requestedDays: fixedDays, loading: false, canLoad: false, reachedEarliest: false }
     pendingRangeRef.current = null
     pendingRangeShiftRef.current = 0
+    refreshedRef.current = false
     setLoadingEarlier(false)
     loadingRef.current = true
     setLoading(true)
@@ -408,6 +413,50 @@ export default function InteractiveKline(props: {
     void load()
     return () => { loadGenerationRef.current += 1 }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.symbol, props.market, interval, fixedDays])
+
+  // Intraday bars keep moving during the session: refresh quietly, without touching the user's view.
+  useEffect(() => {
+    if (!props.symbol || !isIntradayInterval(interval)) return
+    let active = true
+    let inFlight = false
+    let pointerDown = false
+    const onPointerDown = () => { pointerDown = true }
+    const onPointerUp = () => { pointerDown = false }
+    const refresh = async () => {
+      if (inFlight || document.hidden || loadingRef.current) return
+      inFlight = true
+      const generation = loadGenerationRef.current
+      try {
+        const res = await fetchAPI<KlinesResponse>(klineRequestUrl(props.symbol, props.market, fixedDays, interval))
+        const next = res.klines || []
+        // Redrawing mid-drag would drop the drag; the next tick catches up.
+        if (!active || pointerDown || !next.length || generation !== loadGenerationRef.current) return
+        setData(previous => {
+          if (!previous.length || !klinesChanged(previous, next)) return previous
+          refreshedRef.current = true
+          return next
+        })
+      } catch {
+        // Keep the current chart; the next tick retries.
+      } finally {
+        inFlight = false
+      }
+    }
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    const timer = window.setInterval(() => void refresh(), INTRADAY_REFRESH_MS)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('pointerup', onPointerUp, true)
+    window.addEventListener('pointercancel', onPointerUp, true)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointerup', onPointerUp, true)
+      window.removeEventListener('pointercancel', onPointerUp, true)
+    }
   }, [props.symbol, props.market, interval, fixedDays])
 
   useEffect(() => {
@@ -1049,11 +1098,16 @@ export default function InteractiveKline(props: {
       pendingRangeShiftRef.current = 0
     } else if (lastViewRef.current?.klines === series.klines) {
       chart.timeScale().setVisibleLogicalRange(lastViewRef.current.range)
+    } else if (refreshedRef.current && lastViewRef.current) {
+      chart.timeScale().setVisibleLogicalRange(
+        rangeAfterRefresh(lastViewRef.current.klines, series.klines, lastViewRef.current.range),
+      )
     } else {
       const from = Math.max(0, total - defaultBars)
       const to = Math.max(total - 1, 0) + RIGHT_GAP_BARS
       chart.timeScale().setVisibleLogicalRange({ from, to })
     }
+    refreshedRef.current = false
     scheduleWidthAlign()
     return () => {
       ro.disconnect()

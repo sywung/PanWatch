@@ -13,7 +13,8 @@ router = APIRouter()
 
 _INTRADAY_INTERVALS = frozenset({"5m", "15m", "30m", "60m"})
 _INTRADAY_CACHE: dict[str, tuple[float, list]] = {}
-_INTRADAY_TTL_TRADING_S = 60
+# 短於圖表 60 秒的自動更新間隔，否則兩者疊加會晚一輪
+_INTRADAY_TTL_TRADING_S = 30
 _INTRADAY_TTL_CLOSED_S = 600
 
 

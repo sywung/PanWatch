@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fetchAPI } from '@panwatch/api'
 import InteractiveKline from '@panwatch/biz-ui/components/InteractiveKline'
@@ -66,4 +66,34 @@ it('drives the main chart and its readout from a lower pane, and clears them on 
   act(() => pane.crosshair({}))
   expect(main.clear).toHaveBeenCalled()
   expect(container.textContent).not.toContain('2026-01-31')
+})
+
+it('hides the readout when switched off, keeps panes in sync, and remembers the choice', async () => {
+  const { charts, LW } = fakeCharts()
+  ;(window as any).LightweightCharts = LW
+  const first = render(<InteractiveKline symbol="2330" market="TW" />)
+  await waitFor(() => expect(charts.length).toBeGreaterThan(1))
+  Object.defineProperty(first.container.querySelector('[data-kline-main]')!, 'clientWidth', { configurable: true, value: 1000 })
+  const [main, pane] = charts
+  const chartCount = charts.length
+  const time = { year: 2026, month: 1, day: 31 }
+  const toggle = () => screen.getByRole('button', { name: /^(数值框|數值框|Value box)$/ })
+
+  act(() => pane.crosshair({ point: { x: 300, y: 20 }, time, sourceEvent: {} }))
+  expect(first.container.textContent).toContain('2026-01-31')
+  expect(toggle().getAttribute('aria-pressed')).toBe('true')
+
+  fireEvent.click(toggle())
+  expect(first.container.textContent).not.toContain('2026-01-31')
+  main.set.mockClear()
+  act(() => pane.crosshair({ point: { x: 300, y: 20 }, time, sourceEvent: {} }))
+  expect(main.set).toHaveBeenCalledWith(130, time, expect.anything())
+  expect(first.container.textContent).not.toContain('2026-01-31')
+  expect(charts).toHaveLength(chartCount)
+
+  first.unmount()
+  render(<InteractiveKline symbol="2330" market="TW" />)
+  expect(toggle().getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(toggle())
+  expect(toggle().getAttribute('aria-pressed')).toBe('true')
 })

@@ -180,6 +180,7 @@ function computeRsi(closes: number[], period = 6): Array<number | null> {
 /** Shared right price-scale width so every pane's plot area spans the same x range. */
 const MIN_PRICE_SCALE_WIDTH = 72
 const RIGHT_GAP_BARS = 3
+const HOVER_TIP_STORAGE_KEY = 'panwatch.kline.hoverTip'
 const HIDE_LAST_VALUE_OPTIONS = { lastValueVisible: false, priceLineVisible: false }
 
 /** Line colors, shared with the hover readout so its text always matches the chart. */
@@ -277,6 +278,8 @@ export default function InteractiveKline(props: {
   const [indicators, setIndicators] = useState<KlineIndicatorSettings>(readKlineIndicatorSettings)
   const [showChan, setShowChan] = useState(false)
   const [chanByKey, setChanByKey] = useState<Record<string, ChanResponse>>({})
+  // Kept apart from the indicator settings: changing those rebuilds the chart.
+  const [showHoverTip, setShowHoverTip] = useState(() => readStorage(HOVER_TIP_STORAGE_KEY) !== 'false')
   const [hoverTip, setHoverTip] = useState<HoverTip>({ visible: false, x: 0, y: 0, row: null })
   const drawingController = useKlineDrawingController(props.symbol, props.market)
   const { drawings, error: drawingError, toolState: drawingToolState, capabilities: drawingCapabilities } = drawingController
@@ -1115,6 +1118,19 @@ export default function InteractiveKline(props: {
           >
             {tr('chan')}
           </Button>
+          <Button
+            variant={showHoverTip ? 'default' : 'secondary'}
+            size="sm"
+            className="h-8 px-2.5"
+            aria-pressed={showHoverTip}
+            title={tr('hoverTipHint')}
+            onClick={() => {
+              setShowHoverTip(!showHoverTip)
+              writeStorage(HOVER_TIP_STORAGE_KEY, !showHoverTip)
+            }}
+          >
+            {tr('hoverTip')}
+          </Button>
           <KlineDrawingToolbar
             symbol={props.symbol}
             market={props.market}
@@ -1224,7 +1240,7 @@ export default function InteractiveKline(props: {
             {tr('loadingEarlier')}
           </div>
         ) : null}
-        {hoverTip.visible && hoverTip.row ? (
+        {showHoverTip && hoverTip.visible && hoverTip.row ? (
           <div
             className="pointer-events-none absolute z-10 w-[340px] rounded-lg border border-border/60 bg-card/95 px-3 py-2 shadow-lg backdrop-blur-[2px]"
             style={{ left: `${hoverTip.x}px`, top: `${hoverTip.y}px` }}

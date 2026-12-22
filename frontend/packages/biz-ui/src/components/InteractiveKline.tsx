@@ -182,6 +182,32 @@ const MIN_PRICE_SCALE_WIDTH = 72
 const RIGHT_GAP_BARS = 3
 const HIDE_LAST_VALUE_OPTIONS = { lastValueVisible: false, priceLineVisible: false }
 
+/** Line colors, shared with the hover readout so its text always matches the chart. */
+function indicatorColors(palette: ReturnType<typeof getMarketColorPalette>) {
+  return {
+    ma5: 'rgba(99, 102, 241, 0.9)',
+    ma10: marketColorWithAlpha(palette.up.bright, 0.95),
+    ma20: 'rgba(14, 165, 233, 0.95)',
+    ma60: marketColorWithAlpha(palette.down.bright, 0.98),
+    ma120: 'rgba(168, 85, 247, 0.98)',
+    ma240: 'rgba(245, 158, 11, 0.98)',
+    bollUpper: marketColorWithAlpha(palette.down.bright, 0.9),
+    bollMiddle: 'rgba(148, 163, 184, 0.95)',
+    bollLower: marketColorWithAlpha(palette.up.bright, 0.9),
+    vwap: 'rgba(217, 70, 239, 0.98)',
+    macd: 'rgba(99, 102, 241, 0.85)',
+    signal: 'rgba(14, 165, 233, 0.85)',
+    rsi: 'rgba(234, 88, 12, 0.9)',
+    kdK: 'rgba(99, 102, 241, 0.95)',
+    kdD: 'rgba(245, 158, 11, 0.95)',
+    obv: 'rgba(14, 165, 233, 0.95)',
+  }
+}
+
+function HoverMetric({ label, value, color }: { label: string; value?: string; color: string }) {
+  return <span style={{ color }}>{label} <span className="font-mono">{value ?? '--'}</span></span>
+}
+
 function readStorage(key: string): string | null {
   try {
     return window.localStorage.getItem(key)
@@ -235,6 +261,7 @@ export default function InteractiveKline(props: {
   const { t, i18n } = useTranslation('bizUi')
   const marketColors = useMarketColors()
   const palette = useMemo(() => getMarketColorPalette(marketColors.effectiveScheme), [marketColors.effectiveScheme])
+  const colors = useMemo(() => indicatorColors(palette), [palette])
   const tr = (key: string, options?: Record<string, unknown>) =>
     (t as unknown as (key: string, options?: Record<string, unknown>) => string)(`interactiveKline.${key}`, options)
   const english = (i18n.resolvedLanguage || i18n.language).toLowerCase().startsWith('en')
@@ -564,20 +591,20 @@ export default function InteractiveKline(props: {
         .filter(Boolean)
 
     if (indicators.ma) {
-      addMainLine({ color: 'rgba(99, 102, 241, 0.9)', lineWidth: 2 }).setData(mapLine(series.ma5) as any)
-      addMainLine({ color: marketColorWithAlpha(palette.up.bright, 0.95), lineWidth: 2 }).setData(mapLine(series.ma10) as any)
-      addMainLine({ color: 'rgba(14, 165, 233, 0.95)', lineWidth: 2 }).setData(mapLine(series.ma20) as any)
+      addMainLine({ color: colors.ma5, lineWidth: 2 }).setData(mapLine(series.ma5) as any)
+      addMainLine({ color: colors.ma10, lineWidth: 2 }).setData(mapLine(series.ma10) as any)
+      addMainLine({ color: colors.ma20, lineWidth: 2 }).setData(mapLine(series.ma20) as any)
     }
-    if (indicators.ma60) addMainLine({ color: marketColorWithAlpha(palette.down.bright, 0.98), lineWidth: 2 }).setData(mapLine(series.ma60) as any)
-    if (indicators.ma120) addMainLine({ color: 'rgba(168, 85, 247, 0.98)', lineWidth: 2 }).setData(mapLine(series.ma120) as any)
-    if (indicators.ma240) addMainLine({ color: 'rgba(245, 158, 11, 0.98)', lineWidth: 2 }).setData(mapLine(series.ma240) as any)
+    if (indicators.ma60) addMainLine({ color: colors.ma60, lineWidth: 2 }).setData(mapLine(series.ma60) as any)
+    if (indicators.ma120) addMainLine({ color: colors.ma120, lineWidth: 2 }).setData(mapLine(series.ma120) as any)
+    if (indicators.ma240) addMainLine({ color: colors.ma240, lineWidth: 2 }).setData(mapLine(series.ma240) as any)
     if (indicators.boll) {
-      addMainLine({ color: marketColorWithAlpha(palette.down.bright, 0.9), lineWidth: 1 }).setData(mapLine(series.boll.upper) as any)
-      addMainLine({ color: 'rgba(148, 163, 184, 0.95)', lineWidth: 1 }).setData(mapLine(series.boll.middle) as any)
-      addMainLine({ color: marketColorWithAlpha(palette.up.bright, 0.9), lineWidth: 1 }).setData(mapLine(series.boll.lower) as any)
+      addMainLine({ color: colors.bollUpper, lineWidth: 1 }).setData(mapLine(series.boll.upper) as any)
+      addMainLine({ color: colors.bollMiddle, lineWidth: 1 }).setData(mapLine(series.boll.middle) as any)
+      addMainLine({ color: colors.bollLower, lineWidth: 1 }).setData(mapLine(series.boll.lower) as any)
     }
     if (indicators.vwap && isIntradayInterval(interval)) {
-      addMainLine({ color: 'rgba(217, 70, 239, 0.98)', lineWidth: 2 }).setData(mapLine(series.vwap) as any)
+      addMainLine({ color: colors.vwap, lineWidth: 2 }).setData(mapLine(series.vwap) as any)
     }
     volMa5Series.setData(mapLine(series.volMa5) as any)
     volMa10Series.setData(mapLine(series.volMa10) as any)
@@ -708,8 +735,8 @@ export default function InteractiveKline(props: {
     if (indicators.macd) {
       const macdChart = createPane('macd', tr('macd'))
       if (macdChart) {
-      const macdLine = addLine(macdChart, LW, { color: 'rgba(99, 102, 241, 0.85)', lineWidth: 2 })
-      const sigLine = addLine(macdChart, LW, { color: 'rgba(14, 165, 233, 0.85)', lineWidth: 2 })
+      const macdLine = addLine(macdChart, LW, { color: colors.macd, lineWidth: 2 })
+      const sigLine = addLine(macdChart, LW, { color: colors.signal, lineWidth: 2 })
       const hist = addHistogram(macdChart, LW, {
         priceFormat: { type: 'price', precision: 3, minMove: 0.001 },
       })
@@ -727,7 +754,7 @@ export default function InteractiveKline(props: {
     if (indicators.rsi) {
       const rsiChart = createPane('rsi', tr('rsi'), { top: 0.15, bottom: 0.1 })
       if (rsiChart) {
-      const rsiLine = addLine(rsiChart, LW, { color: 'rgba(234, 88, 12, 0.9)', lineWidth: 2 })
+      const rsiLine = addLine(rsiChart, LW, { color: colors.rsi, lineWidth: 2 })
       rsiLine.setData(lineData(series.rsi6) as any)
       rsiLine.createPriceLine?.({ price: 70, color: 'rgba(239,68,68,0.45)', lineWidth: 1, lineStyle: 2, title: '70' })
       rsiLine.createPriceLine?.({ price: 30, color: 'rgba(16,185,129,0.45)', lineWidth: 1, lineStyle: 2, title: '30' })
@@ -738,8 +765,8 @@ export default function InteractiveKline(props: {
     if (indicators.kd) {
       const kdChart = createPane('kd', tr('kd'), { top: 0.15, bottom: 0.1 })
       if (kdChart) {
-        const kLine = addLine(kdChart, LW, { color: 'rgba(99, 102, 241, 0.95)', lineWidth: 2 })
-        const dLine = addLine(kdChart, LW, { color: 'rgba(245, 158, 11, 0.95)', lineWidth: 2 })
+        const kLine = addLine(kdChart, LW, { color: colors.kdK, lineWidth: 2 })
+        const dLine = addLine(kdChart, LW, { color: colors.kdD, lineWidth: 2 })
         kLine.setData(lineData(series.kd.k) as any)
         dLine.setData(lineData(series.kd.d) as any)
         kLine.createPriceLine?.({ price: 80, color: 'rgba(239,68,68,0.5)', lineWidth: 1, lineStyle: 2, title: '80' })
@@ -751,7 +778,7 @@ export default function InteractiveKline(props: {
     if (indicators.obv) {
       const obvChart = createPane('obv', tr('obv'))
       if (obvChart) {
-        const obvLine = addLine(obvChart, LW, { color: 'rgba(14, 165, 233, 0.95)', lineWidth: 2 })
+        const obvLine = addLine(obvChart, LW, { color: colors.obv, lineWidth: 2 })
         obvLine.setData(lineData(series.obv) as any)
         linkCrosshair(obvChart, obvLine, series.obv)
       }
@@ -1047,7 +1074,7 @@ export default function InteractiveKline(props: {
         try { item.chart.remove() } catch { /* ignore */ }
       }
     }
-  }, [series, dispersionHistory, lwReady, indicators, indexByDate, interval, palette, chanLevel, props.symbol, props.market, i18n.language, i18n.resolvedLanguage, drawingController.bindChart])
+  }, [series, dispersionHistory, lwReady, indicators, indexByDate, interval, palette, colors, chanLevel, props.symbol, props.market, i18n.language, i18n.resolvedLanguage, drawingController.bindChart])
 
   return (
     <div className="card p-4 md:p-5" onKeyDown={drawingController.onKeyDown}>
@@ -1209,26 +1236,26 @@ export default function InteractiveKline(props: {
               <span>{tr('hover.high')} <span className="font-mono text-foreground">{hoverTip.row.high.toFixed(2)}</span></span>
               <span>{tr('hover.low')} <span className="font-mono text-foreground">{hoverTip.row.low.toFixed(2)}</span></span>
               {indicators.ma ? <>
-                <span>{tr('hover.ma5')} <span className="font-mono text-foreground">{hoverTip.row.ma5?.toFixed(2) ?? '--'}</span></span>
-                <span>{tr('hover.ma10')} <span className="font-mono text-foreground">{hoverTip.row.ma10?.toFixed(2) ?? '--'}</span></span>
-                <span>{tr('hover.ma20')} <span className="font-mono text-foreground">{hoverTip.row.ma20?.toFixed(2) ?? '--'}</span></span>
+                <HoverMetric label={tr('hover.ma5')} value={hoverTip.row.ma5?.toFixed(2)} color={colors.ma5} />
+                <HoverMetric label={tr('hover.ma10')} value={hoverTip.row.ma10?.toFixed(2)} color={colors.ma10} />
+                <HoverMetric label={tr('hover.ma20')} value={hoverTip.row.ma20?.toFixed(2)} color={colors.ma20} />
               </> : null}
-              {indicators.ma60 ? <span>{tr('hover.ma60')} <span className="font-mono text-foreground">{hoverTip.row.ma60?.toFixed(2) ?? '--'}</span></span> : null}
-              {indicators.ma120 ? <span>{tr('hover.ma120')} <span className="font-mono text-foreground">{hoverTip.row.ma120?.toFixed(2) ?? '--'}</span></span> : null}
-              {indicators.ma240 ? <span>{tr('hover.ma240')} <span className="font-mono text-foreground">{hoverTip.row.ma240?.toFixed(2) ?? '--'}</span></span> : null}
+              {indicators.ma60 ? <HoverMetric label={tr('hover.ma60')} value={hoverTip.row.ma60?.toFixed(2)} color={colors.ma60} /> : null}
+              {indicators.ma120 ? <HoverMetric label={tr('hover.ma120')} value={hoverTip.row.ma120?.toFixed(2)} color={colors.ma120} /> : null}
+              {indicators.ma240 ? <HoverMetric label={tr('hover.ma240')} value={hoverTip.row.ma240?.toFixed(2)} color={colors.ma240} /> : null}
               {indicators.boll ? <>
-                <span>{tr('hover.bollUpper')} <span className="font-mono text-foreground">{hoverTip.row.bollUpper?.toFixed(2) ?? '--'}</span></span>
-                <span>{tr('hover.bollMiddle')} <span className="font-mono text-foreground">{hoverTip.row.bollMiddle?.toFixed(2) ?? '--'}</span></span>
-                <span>{tr('hover.bollLower')} <span className="font-mono text-foreground">{hoverTip.row.bollLower?.toFixed(2) ?? '--'}</span></span>
+                <HoverMetric label={tr('hover.bollUpper')} value={hoverTip.row.bollUpper?.toFixed(2)} color={colors.bollUpper} />
+                <HoverMetric label={tr('hover.bollMiddle')} value={hoverTip.row.bollMiddle?.toFixed(2)} color={colors.bollMiddle} />
+                <HoverMetric label={tr('hover.bollLower')} value={hoverTip.row.bollLower?.toFixed(2)} color={colors.bollLower} />
               </> : null}
-              {indicators.vwap && isIntradayInterval(interval) ? <span>{tr('hover.vwap')} <span className="font-mono text-foreground">{hoverTip.row.vwap?.toFixed(2) ?? '--'}</span></span> : null}
+              {indicators.vwap && isIntradayInterval(interval) ? <HoverMetric label={tr('hover.vwap')} value={hoverTip.row.vwap?.toFixed(2)} color={colors.vwap} /> : null}
               {indicators.macd ? <>
-                <span>{tr('hover.macd')} <span className="font-mono text-foreground">{hoverTip.row.macd?.toFixed(3) ?? '--'}</span></span>
-                <span>{tr('hover.signal')} <span className="font-mono text-foreground">{hoverTip.row.signal?.toFixed(3) ?? '--'}</span></span>
+                <HoverMetric label={tr('hover.macd')} value={hoverTip.row.macd?.toFixed(3)} color={colors.macd} />
+                <HoverMetric label={tr('hover.signal')} value={hoverTip.row.signal?.toFixed(3)} color={colors.signal} />
               </> : null}
-              {indicators.rsi ? <span>{tr('hover.rsi')} <span className="font-mono text-foreground">{hoverTip.row.rsi6?.toFixed(1) ?? '--'}</span></span> : null}
-              {indicators.kd ? <span>{tr('hover.kd')} <span className="font-mono text-foreground">{hoverTip.row.kdK?.toFixed(1) ?? '--'} / {hoverTip.row.kdD?.toFixed(1) ?? '--'}</span></span> : null}
-              {indicators.obv ? <span>{tr('hover.obv')} <span className="font-mono text-foreground">{hoverTip.row.obv?.toFixed(0) ?? '--'}</span></span> : null}
+              {indicators.rsi ? <HoverMetric label={tr('hover.rsi')} value={hoverTip.row.rsi6?.toFixed(1)} color={colors.rsi} /> : null}
+              {indicators.kd ? <span>{tr('hover.kd')} <span className="font-mono"><span style={{ color: colors.kdK }}>{hoverTip.row.kdK?.toFixed(1) ?? '--'}</span> / <span style={{ color: colors.kdD }}>{hoverTip.row.kdD?.toFixed(1) ?? '--'}</span></span></span> : null}
+              {indicators.obv ? <HoverMetric label={tr('hover.obv')} value={hoverTip.row.obv?.toFixed(0)} color={colors.obv} /> : null}
             </div>
           </div>
         ) : null}

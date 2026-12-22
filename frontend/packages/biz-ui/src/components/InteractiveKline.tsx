@@ -179,6 +179,8 @@ function computeRsi(closes: number[], period = 6): Array<number | null> {
 
 /** Shared right price-scale width so every pane's plot area spans the same x range. */
 const MIN_PRICE_SCALE_WIDTH = 72
+const RIGHT_GAP_BARS = 3
+const HIDE_LAST_VALUE_OPTIONS = { lastValueVisible: false, priceLineVisible: false }
 
 function readStorage(key: string): string | null {
   try {
@@ -515,8 +517,7 @@ export default function InteractiveKline(props: {
       rightPriceScale: { borderVisible: false, minimumWidth: MIN_PRICE_SCALE_WIDTH },
       timeScale: {
         borderVisible: false,
-        fixRightEdge: true,
-        rightOffset: 1,
+        rightOffset: RIGHT_GAP_BARS,
         barSpacing: defaultSpacing,
         minBarSpacing: 1,
         lockVisibleTimeRangeOnResize: true,
@@ -544,13 +545,15 @@ export default function InteractiveKline(props: {
     const drawingChart = drawingController.bindChart(chart, candleSeries, () => drawingDates)
 
     const volSeries = addHistogram(chart, LW, {
+      ...HIDE_LAST_VALUE_OPTIONS,
       priceScaleId: 'vol',
       priceFormat: { type: 'volume' },
     })
     volSeries.setData(series.volumes)
     chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
-    const volMa5Series = addLine(chart, LW, { priceScaleId: 'vol', color: 'rgba(245, 158, 11, 0.9)', lineWidth: 1 })
-    const volMa10Series = addLine(chart, LW, { priceScaleId: 'vol', color: 'rgba(14, 165, 233, 0.9)', lineWidth: 1 })
+    const volMa5Series = addLine(chart, LW, { ...HIDE_LAST_VALUE_OPTIONS, priceScaleId: 'vol', color: 'rgba(245, 158, 11, 0.9)', lineWidth: 1 })
+    const volMa10Series = addLine(chart, LW, { ...HIDE_LAST_VALUE_OPTIONS, priceScaleId: 'vol', color: 'rgba(14, 165, 233, 0.9)', lineWidth: 1 })
+    const addMainLine = (options: any) => addLine(chart, LW, { ...HIDE_LAST_VALUE_OPTIONS, ...options })
 
     const mapLine = (arr: Array<number | null>) =>
       series.klines
@@ -561,20 +564,20 @@ export default function InteractiveKline(props: {
         .filter(Boolean)
 
     if (indicators.ma) {
-      addLine(chart, LW, { color: 'rgba(99, 102, 241, 0.9)', lineWidth: 2 }).setData(mapLine(series.ma5) as any)
-      addLine(chart, LW, { color: marketColorWithAlpha(palette.up.bright, 0.95), lineWidth: 2 }).setData(mapLine(series.ma10) as any)
-      addLine(chart, LW, { color: 'rgba(14, 165, 233, 0.95)', lineWidth: 2 }).setData(mapLine(series.ma20) as any)
+      addMainLine({ color: 'rgba(99, 102, 241, 0.9)', lineWidth: 2 }).setData(mapLine(series.ma5) as any)
+      addMainLine({ color: marketColorWithAlpha(palette.up.bright, 0.95), lineWidth: 2 }).setData(mapLine(series.ma10) as any)
+      addMainLine({ color: 'rgba(14, 165, 233, 0.95)', lineWidth: 2 }).setData(mapLine(series.ma20) as any)
     }
-    if (indicators.ma60) addLine(chart, LW, { color: marketColorWithAlpha(palette.down.bright, 0.98), lineWidth: 2 }).setData(mapLine(series.ma60) as any)
-    if (indicators.ma120) addLine(chart, LW, { color: 'rgba(168, 85, 247, 0.98)', lineWidth: 2 }).setData(mapLine(series.ma120) as any)
-    if (indicators.ma240) addLine(chart, LW, { color: 'rgba(245, 158, 11, 0.98)', lineWidth: 2 }).setData(mapLine(series.ma240) as any)
+    if (indicators.ma60) addMainLine({ color: marketColorWithAlpha(palette.down.bright, 0.98), lineWidth: 2 }).setData(mapLine(series.ma60) as any)
+    if (indicators.ma120) addMainLine({ color: 'rgba(168, 85, 247, 0.98)', lineWidth: 2 }).setData(mapLine(series.ma120) as any)
+    if (indicators.ma240) addMainLine({ color: 'rgba(245, 158, 11, 0.98)', lineWidth: 2 }).setData(mapLine(series.ma240) as any)
     if (indicators.boll) {
-      addLine(chart, LW, { color: marketColorWithAlpha(palette.down.bright, 0.9), lineWidth: 1 }).setData(mapLine(series.boll.upper) as any)
-      addLine(chart, LW, { color: 'rgba(148, 163, 184, 0.95)', lineWidth: 1 }).setData(mapLine(series.boll.middle) as any)
-      addLine(chart, LW, { color: marketColorWithAlpha(palette.up.bright, 0.9), lineWidth: 1 }).setData(mapLine(series.boll.lower) as any)
+      addMainLine({ color: marketColorWithAlpha(palette.down.bright, 0.9), lineWidth: 1 }).setData(mapLine(series.boll.upper) as any)
+      addMainLine({ color: 'rgba(148, 163, 184, 0.95)', lineWidth: 1 }).setData(mapLine(series.boll.middle) as any)
+      addMainLine({ color: marketColorWithAlpha(palette.up.bright, 0.9), lineWidth: 1 }).setData(mapLine(series.boll.lower) as any)
     }
     if (indicators.vwap && isIntradayInterval(interval)) {
-      addLine(chart, LW, { color: 'rgba(217, 70, 239, 0.98)', lineWidth: 2 }).setData(mapLine(series.vwap) as any)
+      addMainLine({ color: 'rgba(217, 70, 239, 0.98)', lineWidth: 2 }).setData(mapLine(series.vwap) as any)
     }
     volMa5Series.setData(mapLine(series.volMa5) as any)
     volMa10Series.setData(mapLine(series.volMa10) as any)
@@ -595,8 +598,7 @@ export default function InteractiveKline(props: {
           color,
           lineWidth,
           crosshairMarkerVisible: false,
-          lastValueVisible: false,
-          priceLineVisible: false,
+          ...HIDE_LAST_VALUE_OPTIONS,
           ...(lineStyle == null ? {} : { lineStyle }),
         })
         line.setData(densifyLine(points as any, chartDates) as any)
@@ -680,8 +682,7 @@ export default function InteractiveKline(props: {
         timeScale: {
           borderVisible: false,
           visible: false,
-          fixRightEdge: true,
-          rightOffset: 1,
+          rightOffset: RIGHT_GAP_BARS,
           barSpacing: defaultSpacing,
           minBarSpacing: 1,
         },
@@ -1020,7 +1021,7 @@ export default function InteractiveKline(props: {
       chart.timeScale().setVisibleLogicalRange(lastViewRef.current.range)
     } else {
       const from = Math.max(0, total - defaultBars)
-      const to = Math.max(total - 1, 0)
+      const to = Math.max(total - 1, 0) + RIGHT_GAP_BARS
       chart.timeScale().setVisibleLogicalRange({ from, to })
     }
     scheduleWidthAlign()

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 from datetime import timezone
 from zoneinfo import ZoneInfo
 
 from marketdata.cache import TTLCache
 from marketdata.defaults import InMemoryMetricsSink
 from marketdata.engine import Engine
+from marketdata.gap_fill import fill_missing_days, missing_days
 from marketdata.http import record_error
 from marketdata.ports import ConfigProvider, MetricsSink, SourceConfig
 from marketdata.registry import build_vendors
@@ -63,11 +65,20 @@ INDEX_YAHOO: dict[str, str] = {"TWII": "^TWII"}
 _TW_INDEX_ORDER = ("TWII", "TPEX")
 
 logger = logging.getLogger(__name__)
+_GAP_CACHE_TTL_S = 3600.0
+# 幾檔在備援來源也都沒有同一天,就當作日曆沒列到的臨時休市(如颱風)
+_CLOSED_DAY_SYMBOLS = 2
 
 
 class MarketData:
-    def __init__(self, config: ConfigProvider, metrics: MetricsSink | None = None):
+    def __init__(self, config: ConfigProvider, metrics: MetricsSink | None = None,
+                 trading_day: Callable[[str, date], bool] | None = None):
+        """trading_day(market, day):確定開市才回 True;未提供則不檢查日 K 缺日。"""
         self.config = config
+        self._trading_day = trading_day
+        # 補缺日用的備援 K 棒:(symbol) -> (取得時間, 查過的缺日, K 棒)
+        self._gap_cache: dict[str, tuple[float, frozenset[str], list]] = {}
+        self._absent_days: dict[str, set[str]] = {}
         self.metrics = metrics or InMemoryMetricsSink()
         self._quote_engine = Engine(
             datatype="quote",
@@ -162,7 +173,65 @@ class MarketData:
         req = Request(symbols=(symbol,), market=market, timeframe="day", limit=days,
                       extra=(("days", days),))
         resp = self._kline_engine.fetch(req, min_count=min_count, cache_ttl_sec=0)
-        return resp.data or [], resp.vendor
+        bars = resp.data or []
+        if bars and str(market).upper() == "TW" and self._trading_day is not None:
+            try:
+                bars = self._fill_tw_gaps(symbol, bars, days, resp.vendor)
+            except Exception as exc:
+                logger.warning("[marketdata/kline] %s 補缺日失敗,沿用原資料: %s", symbol, exc)
+        return bars, resp.vendor
+
+    def _fill_tw_gaps(self, symbol: str, bars: list, days: int, vendor: str) -> list:
+        """主來源漏掉的交易日改由其他來源補;補不到就保留原資料並記錄。"""
+        today = datetime.now(ZoneInfo("Asia/Taipei")).date()
+        gaps = [
+            day for day in missing_days(bars, lambda day: self._trading_day("TW", day), today)
+            if len(self._absent_days.get(day, ())) < _CLOSED_DAY_SYMBOLS
+        ]
+        if not gaps:
+            return bars
+        previous = self._gap_cache.get(symbol)
+        reference = self._gap_reference(symbol, frozenset(gaps), days, vendor)
+        filled, added = fill_missing_days(bars, reference, gaps, today)
+        if self._gap_cache.get(symbol) is not previous:  # 只在重新查來源時記錄,避免洗版
+            logger.log(
+                logging.INFO if len(added) == len(gaps) else logging.WARNING,
+                "[marketdata/kline] %s 來源 %s 缺交易日 %s,已補 %s", symbol, vendor, gaps, added,
+            )
+        return filled[-days:] if days > 0 else filled
+
+    def _gap_reference(self, symbol: str, gaps: frozenset[str], days: int, used: str) -> list:
+        """依優先級找含有缺日的來源。已收盤的 K 棒不會變,快取以免盤中反覆打外部。"""
+        cached = self._gap_cache.get(symbol)
+        if cached and gaps <= cached[1] and time.monotonic() - cached[0] < _GAP_CACHE_TTL_S:
+            return cached[2]
+        best: list = []
+        best_hits = 0
+        found: set[str] = set()
+        absent: set[str] = set()
+        for source in sorted(self.config.sources_for("kline", "TW"), key=lambda s: s.priority):
+            candidate = self._kline_engine.vendors.get(source.vendor)
+            if (not source.enabled or source.vendor == used or candidate is None
+                    or (candidate.supports_markets and "TW" not in candidate.supports_markets)):
+                continue
+            try:
+                rows = candidate.fetch([Symbol.parse(symbol, "TW")], {**(source.config or {}), "days": days})
+            except Exception as exc:
+                logger.warning("[marketdata/kline] %s 補缺日來源 %s 失敗: %s", symbol, source.vendor, exc)
+                continue
+            have = {bar.date for bar in rows or []}
+            hits = len(gaps & have)
+            found |= gaps & have
+            if have:  # 前後都有資料、偏偏沒有這天,才算備援來源確認沒有
+                absent |= {day for day in gaps - have if min(have) < day < max(have)}
+            if hits > best_hits:
+                best, best_hits = list(rows), hits
+            if hits == len(gaps):
+                break
+        for day in absent - found:
+            self._absent_days.setdefault(day, set()).add(symbol)
+        self._gap_cache[symbol] = (time.monotonic(), gaps, best)
+        return best
 
     def intraday_klines(self, symbol: str, *, market: str, interval: str = "30m") -> list:
         """台股优先使用已启用的元大分 K，其余情况走 Yahoo 近 60 天分线数据。"""

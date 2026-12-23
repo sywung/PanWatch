@@ -57,7 +57,10 @@ def get_market_data() -> MarketData:
     """进程级单例。vendor 无状态、配置现查 DB,故无需失效钩子。"""
     global _md
     if _md is None:
-        _md = MarketData(config=DbConfigProvider())
+        from src.platform.scheduling.trading_calendar import is_trading_day
+
+        # 日曆未涵蓋的年份 is_trading_day 回 False,等於不檢查缺日
+        _md = MarketData(config=DbConfigProvider(), trading_day=is_trading_day)
     return _md
 
 

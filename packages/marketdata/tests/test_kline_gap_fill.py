@@ -1,0 +1,165 @@
+"""日 K 缺交易日時，用其他來源補上。"""
+
+from datetime import date, timedelta
+
+import pytest
+
+from marketdata import client as client_module
+from marketdata.client import MarketData
+from marketdata.gap_fill import fill_missing_days, missing_days
+from marketdata.ports import SourceConfig
+from marketdata.types import Bar
+
+TODAY = date(2026, 12, 23)
+HOLIDAY = date(2026, 12, 16)
+
+
+def is_open(day):
+    return day.weekday() < 5 and day != HOLIDAY
+
+
+def bar(day, close, volume=100.0):
+    return Bar(date=day, open=close - 1, close=close, high=close + 1, low=close - 2, volume=volume)
+
+
+def series(first, last, close=100.0):
+    day, out = date.fromisoformat(first), []
+    while day <= date.fromisoformat(last):
+        if is_open(day):
+            out.append(bar(day.isoformat(), close))
+        day += timedelta(days=1)
+    return out
+
+
+def without(bars, *days):
+    return [item for item in bars if item.date not in days]
+
+
+FULL = series("2026-12-10", "2026-12-23")
+
+
+def test_missing_days_skips_weekend_holiday_and_today():
+    assert missing_days(without(FULL, "2026-12-21", "2026-12-23"), is_open, TODAY) == ["2026-12-21"]
+    assert missing_days(FULL, is_open, TODAY) == []
+    assert missing_days([], is_open, TODAY) == []
+
+
+def test_missing_days_includes_the_tail():
+    assert missing_days(series("2026-12-10", "2026-12-18"), is_open, TODAY) == ["2026-12-21", "2026-12-22"]
+
+
+def test_tail_gap_before_todays_moving_bar_uses_raw_price():
+    own = without(FULL, "2026-12-21", "2026-12-22")
+    own[-1] = bar("2026-12-23", 88.0)
+    reference = [*series("2026-12-10", "2026-12-18"), bar("2026-12-21", 93.15), bar("2026-12-22", 90.45)]
+    filled, added = fill_missing_days(own, reference, ["2026-12-21", "2026-12-22"], TODAY)
+    assert added == ["2026-12-21", "2026-12-22"]
+    assert [(b.date, b.close) for b in filled[-3:]] == [
+        ("2026-12-21", 93.15), ("2026-12-22", 90.45), ("2026-12-23", 88.0)]
+
+
+def test_interior_gap_is_scaled_to_the_adjusted_series():
+    own = without([bar(b.date, 50.0) for b in FULL], "2026-12-15")
+    filled, added = fill_missing_days(own, FULL, ["2026-12-15"], TODAY)
+    patched = next(b for b in filled if b.date == "2026-12-15")
+    assert added == ["2026-12-15"]
+    assert (patched.open, patched.high, patched.low, patched.close) == pytest.approx((49.5, 50.5, 49.0, 50.0))
+    assert patched.volume == 100.0
+
+
+def test_gap_is_left_alone_when_adjustment_differs_on_each_side():
+    own = without([bar(b.date, 97.0 if b.date < "2026-12-15" else 100.0) for b in FULL], "2026-12-15")
+    assert fill_missing_days(own, FULL, ["2026-12-15"], TODAY) == (own, [])
+
+
+def test_tail_gap_is_left_alone_when_latest_price_is_not_raw():
+    own = [bar(b.date, 97.0) for b in series("2026-12-10", "2026-12-18")]
+    assert fill_missing_days(own, FULL, ["2026-12-21"], TODAY) == (own, [])
+
+
+class Vendor:
+    supports_markets = {"TW"}
+
+    def __init__(self, rows):
+        self.rows, self.calls = rows, 0
+
+    def fetch(self, symbols, config):
+        self.calls += 1
+        if isinstance(self.rows, Exception):
+            raise self.rows
+        return list(self.rows)
+
+
+@pytest.fixture
+def make(monkeypatch):
+    class FixedDatetime(client_module.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 23, 10, 0, tzinfo=tz)
+
+    monkeypatch.setattr(client_module, "datetime", FixedDatetime)
+
+    def build(calendar=lambda market, day: is_open(day), **vendors):
+        class Config:
+            def sources_for(self, datatype, market):
+                return [SourceConfig(vendor=name, priority=i) for i, name in enumerate(vendors)]
+
+        md = MarketData(config=Config(), trading_day=calendar)
+        md._kline_engine.vendors = vendors
+        return md
+
+    return build
+
+
+def test_client_fills_from_next_source_and_reuses_it(make):
+    main, spare = Vendor(without(FULL, "2026-12-21")), Vendor(FULL)
+    md = make(main=main, spare=spare)
+    for _ in range(3):
+        bars, vendor = md.klines_with_vendor("0050", market="TW", days=250)
+        assert [b.date for b in bars] == [b.date for b in FULL] and vendor == "main"
+    assert (main.calls, spare.calls) == (3, 1)
+
+
+def test_client_keeps_requested_length(make):
+    md = make(main=Vendor(without(FULL, "2026-12-21")[-5:]), spare=Vendor(FULL))
+    bars = md.klines("0050", market="TW", days=5)
+    assert [b.date for b in bars] == [b.date for b in FULL][-5:]
+
+
+def test_complete_data_never_asks_another_source(make):
+    spare = Vendor(FULL)
+    assert make(main=Vendor(FULL), spare=spare).klines("0050", market="TW", days=250) == FULL
+    assert spare.calls == 0
+
+
+def test_client_keeps_original_when_no_source_can_help(make):
+    partial = without(FULL, "2026-12-21")
+    broken, empty = Vendor(RuntimeError("down")), Vendor([])
+    md = make(main=Vendor(partial), broken=broken, empty=empty)
+    assert md.klines("0050", market="TW", days=250) == partial
+    assert md.klines("0050", market="TW", days=250) == partial
+    assert (broken.calls, empty.calls) == (1, 1)
+
+
+def test_no_check_without_calendar(make):
+    partial, spare = without(FULL, "2026-12-21"), Vendor(FULL)
+    assert make(calendar=None, main=Vendor(partial), spare=spare).klines("0050", market="TW", days=250) == partial
+    assert spare.calls == 0
+
+
+def test_day_absent_everywhere_is_treated_as_market_closure(make):
+    closed = without(FULL, "2026-12-15")
+    spare = Vendor(closed)
+    md = make(main=Vendor(closed), spare=spare)
+    for symbol in ("0050", "2330", "2454", "2317"):
+        assert md.klines(symbol, market="TW", days=250) == closed
+    assert spare.calls == 2
+
+
+def test_empty_backup_does_not_mark_a_day_as_closed(make):
+    partial, spare = without(FULL, "2026-12-21"), Vendor([])
+    md = make(main=Vendor(partial), spare=spare)
+    for symbol in ("0050", "2330", "2454"):
+        md.klines(symbol, market="TW", days=250)
+    spare.rows = FULL
+    assert md.klines("2317", market="TW", days=250) == FULL

@@ -95,7 +95,7 @@ def test_one_fetch_failure_does_not_change_other_row(monkeypatch):
         return [], None, None
 
     monkeypatch.setattr(fetcher, "_fetch_one", fake_fetch)
-    monkeypatch.setattr(fetcher, "build_price_level_row", lambda stock, positions, quote, bars, source: {
+    monkeypatch.setattr(fetcher, "build_price_level_row", lambda stock, positions, quote, bars, source, **_: {
         "symbol": stock["symbol"], "status": "ok", "reason": None, "current_price": 50,
     })
     monkeypatch.setattr(fetcher, "_fetch_quotes", lambda items: {})

@@ -219,3 +219,33 @@ def test_empty_backup_does_not_mark_a_day_as_closed(make):
         md.klines(symbol, market="TW", days=250)
     spare.rows = FULL
     assert md.klines("2317", market="TW", days=250) == FULL
+
+
+def test_us_gap_is_filled_and_kept_apart_from_taiwan(make):
+    partial = without(FULL, "2026-12-22")
+    main, spare = Vendor(partial), Vendor(FULL)
+    main.supports_markets = spare.supports_markets = {"US", "TW"}
+    md = make(main=main, spare=spare)
+    bars = md.klines("TSLA", market="US", days=250)
+    assert [(b.date, b.source) for b in bars if b.source] == [("2026-12-22", "spare")]
+    md.klines("TSLA", market="TW", days=250)
+    assert spare.calls == 2
+
+
+def test_other_markets_are_not_checked(make):
+    partial, spare = without(FULL, "2026-12-21"), Vendor(FULL)
+    main = Vendor(partial)
+    main.supports_markets = spare.supports_markets = {"HK"}
+    assert make(main=main, spare=spare).klines("00700", market="HK", days=250) == partial
+    assert spare.calls == 0
+
+
+def test_absent_days_cover_halted_symbol_and_market_closure(make):
+    closed = without(FULL, "2026-12-15")
+    md = make(main=Vendor(closed), spare=Vendor(closed))
+    md.klines("0050", market="TW", days=250)
+    assert md.absent_days("0050", "TW") == {"2026-12-15"}
+    assert md.absent_days("2330", "TW") == set()
+    md.klines("2454", market="TW", days=250)
+    assert md.absent_days("2330", "TW") == {"2026-12-15"}
+    assert md.absent_days("2330", "US") == set()

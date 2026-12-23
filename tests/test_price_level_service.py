@@ -151,3 +151,23 @@ def test_capped_stop_above_support_is_still_shown():
 def test_missing_recent_bars_are_flagged_as_stale():
     assert "日 K 只到 2026-12-18" in _rally_row("STALE", _rally_bars("2026-12-18"))["reason"]
     assert "日 K 只到" not in (_rally_row("FRESH", _rally_bars())["reason"] or "")
+
+
+def test_missing_days_inside_the_formula_window_are_flagged():
+    from datetime import datetime, timezone
+
+    from src.modules.portfolio.price_level_service import build_price_level_row
+
+    def reason(symbol, dropped, **kwargs):
+        bars = [bar for bar in _rally_bars() if bar["date"] not in dropped]
+        stock = {"stock_id": 1, "symbol": symbol, "market": "TW", "name": "虛構標的"}
+        return build_price_level_row(stock, [], {"current_price": 149}, bars, "yahoo",
+                                     datetime(2026, 12, 23, 3, tzinfo=timezone.utc), **kwargs)["reason"] or ""
+
+    assert "日 K 中間缺 12-17、12-18，價位可能不準" in reason("GAP2", {"2026-12-17", "2026-12-18"})
+    assert "12-14、12-15、12-16 等 4 天" in reason("GAP4", {f"2026-12-{day}" for day in (14, 15, 16, 17)})
+    assert "中間缺" not in reason("NOGAP", set())
+    # 已確認停牌或臨時休市的日子不算缺
+    assert "中間缺" not in reason("HALT", {"2026-12-17"}, absent={"2026-12-17"})
+    # 公式用不到的舊資料缺日不提示
+    assert "中間缺" not in reason("OLD", {_rally_bars()[2]["date"]})

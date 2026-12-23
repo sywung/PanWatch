@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from datetime import date, datetime, timedelta, timezone
 from threading import RLock
 
@@ -35,6 +36,10 @@ def clear_price_level_cache() -> None:
     """清空價位快取，供測試隔離使用。"""
     with _CACHE_LOCK:
         _CACHE.clear()
+
+
+FORMULA_BARS = 60  # 公式最多看最近 60 根
+MAX_SHOWN_DAYS = 3
 
 
 def completed_daily_bars(bars, market: str, now: datetime | None = None) -> list:
@@ -186,23 +191,39 @@ def filled_days(bars, source: str | None) -> list[dict]:
     return [{"source": name, "days": days} for name, days in counts.most_common()]
 
 
-def _stale_reason(as_of: str, market: str, now: datetime | None) -> str | None:
-    """基準日與今天之間還有交易日，代表來源缺了較新的日 K。"""
+def _missing_trading_days(start: str, end: date, code: MarketCode, have: set[str], absent: Collection[str]) -> list[str]:
+    """start 之後、end 之前應該開市卻沒有 K 棒的日期；absent 是已確認停牌或休市的日子。"""
+    day, missing = date.fromisoformat(start) + timedelta(days=1), []
+    while day < end:
+        text = day.isoformat()
+        if text not in have and text not in absent and is_trading_day(code, day):
+            missing.append(text)
+        day += timedelta(days=1)
+    return missing
+
+
+def _data_gap_reason(completed: list, market: str, now: datetime | None, absent: Collection[str]) -> str | None:
+    """公式用到的日 K 中間缺日，或基準日之後還有交易日，都要提醒。"""
     current = now or datetime.now(timezone.utc)
     if current.tzinfo is None:
         current = current.replace(tzinfo=timezone.utc)
     code = MarketCode(market)
     today = current.astimezone(MARKETS[code].get_tz()).date()
-    day = date.fromisoformat(as_of) + timedelta(days=1)
-    while day < today:
-        if is_trading_day(code, day):
-            return f"日 K 只到 {as_of}，缺較新的交易日，價位可能過時"
-        day += timedelta(days=1)
-    return None
+    dates = [_bar_date(bar) for bar in completed[-FORMULA_BARS:]]
+    as_of, reasons = dates[-1], []
+    inner = _missing_trading_days(dates[0], date.fromisoformat(as_of), code, set(dates), absent)
+    if inner:
+        shown = "、".join(day[5:] for day in inner[:MAX_SHOWN_DAYS])
+        more = f" 等 {len(inner)} 天" if len(inner) > MAX_SHOWN_DAYS else ""
+        reasons.append(f"日 K 中間缺 {shown}{more}，價位可能不準")
+    if _missing_trading_days(as_of, today, code, set(), absent):
+        reasons.append(f"日 K 只到 {as_of}，缺較新的交易日，價位可能過時")
+    return "；".join(reasons) or None
 
 
 def build_price_level_row(stock: dict, positions: list[dict], quote: dict | None,
-                          bars, source: str | None, now: datetime | None = None) -> dict:
+                          bars, source: str | None, now: datetime | None = None,
+                          absent: Collection[str] = ()) -> dict:
     """計算單一股票的價位參考並附上各帳戶成本損益。"""
     current_price = _float_or_none((quote or {}).get("current_price"))
     completed = completed_daily_bars(bars, stock["market"], now)
@@ -217,7 +238,7 @@ def build_price_level_row(stock: dict, positions: list[dict], quote: dict | None
     status, reason = _external_status(levels)
     if status == "unavailable":
         return _unavailable_row(stock, positions, quote, reason or "價位資料不足", source, as_of)
-    reason = "；".join(filter(None, [reason, _stale_reason(as_of, stock["market"], now)])) or None
+    reason = "；".join(filter(None, [reason, _data_gap_reason(completed, stock["market"], now, absent)])) or None
     capped = _stop_above_support(levels)
     stop = levels.stop_loss.value
     state = stop_state(current_price, stop)

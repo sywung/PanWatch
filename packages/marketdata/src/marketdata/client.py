@@ -68,6 +68,8 @@ _TW_INDEX_ORDER = ("TWII", "TPEX")
 
 logger = logging.getLogger(__name__)
 _GAP_CACHE_TTL_S = 3600.0
+# 會檢查並補缺日的市場,「今天」依當地時區判斷
+_GAP_TIMEZONES = {"TW": "Asia/Taipei", "US": "America/New_York"}
 # 幾檔在備援來源也都沒有同一天,就當作日曆沒列到的臨時休市(如颱風)
 _CLOSED_DAY_SYMBOLS = 2
 
@@ -78,9 +80,10 @@ class MarketData:
         """trading_day(market, day):確定開市才回 True;未提供則不檢查日 K 缺日。"""
         self.config = config
         self._trading_day = trading_day
-        # 補缺日用的備援 K 棒:(symbol) -> (取得時間, 查過的缺日, K 棒)
-        self._gap_cache: dict[str, tuple[float, frozenset[str], list]] = {}
-        self._absent_days: dict[str, set[str]] = {}
+        # 補缺日用的備援 K 棒:(市場, 代碼) -> (取得時間, 查過的缺日, K 棒)
+        self._gap_cache: dict[tuple[str, str], tuple[float, frozenset[str], list]] = {}
+        # (市場, 日期) -> 備援來源也確認沒有這天的代碼
+        self._absent_days: dict[tuple[str, str], set[str]] = {}
         self._ex_ratio_cache: dict[str, tuple[float, dict[str, float]]] = {}
         self.metrics = metrics or InMemoryMetricsSink()
         self._quote_engine = Engine(
@@ -177,28 +180,35 @@ class MarketData:
                       extra=(("days", days),))
         resp = self._kline_engine.fetch(req, min_count=min_count, cache_ttl_sec=0)
         bars = resp.data or []
-        if bars and str(market).upper() == "TW" and self._trading_day is not None:
+        code = str(market).upper()
+        if bars and code in _GAP_TIMEZONES and self._trading_day is not None:
             try:
-                bars = self._fill_tw_gaps(symbol, bars, days, resp.vendor)
+                bars = self._fill_gaps(symbol, code, bars, days, resp.vendor)
             except Exception as exc:
                 logger.warning("[marketdata/kline] %s 補缺日失敗,沿用原資料: %s", symbol, exc)
         return bars, resp.vendor
 
-    def _fill_tw_gaps(self, symbol: str, bars: list, days: int, vendor: str) -> list:
+    def absent_days(self, symbol: str, market: str) -> set[str]:
+        """已確認本來就沒有 K 棒的日期:這檔停牌,或多檔都沒有的臨時休市。"""
+        code = str(market).upper()
+        return {day for (mkt, day), symbols in list(self._absent_days.items())
+                if mkt == code and (symbol in symbols or len(symbols) >= _CLOSED_DAY_SYMBOLS)}
+
+    def _fill_gaps(self, symbol: str, market: str, bars: list, days: int, vendor: str) -> list:
         """主來源漏掉的交易日改由其他來源補;補不到就保留原資料並記錄。"""
-        today = datetime.now(ZoneInfo("Asia/Taipei")).date()
+        today = datetime.now(ZoneInfo(_GAP_TIMEZONES[market])).date()
         gaps = [
-            day for day in missing_days(bars, lambda day: self._trading_day("TW", day), today)
-            if len(self._absent_days.get(day, ())) < _CLOSED_DAY_SYMBOLS
+            day for day in missing_days(bars, lambda day: self._trading_day(market, day), today)
+            if len(self._absent_days.get((market, day), ())) < _CLOSED_DAY_SYMBOLS
         ]
         if not gaps:
             return bars
-        previous = self._gap_cache.get(symbol)
-        reference = self._gap_reference(symbol, frozenset(gaps), days, vendor)
+        previous = self._gap_cache.get((market, symbol))
+        reference = self._gap_reference(symbol, market, frozenset(gaps), days, vendor)
         filled, added = fill_missing_days(bars, reference, gaps, today)
-        if {bar.date for bar in reference} & (set(gaps) - set(added)):  # 有資料卻補不了,多半是缺口內除權息
+        if market == "TW" and {bar.date for bar in reference} & (set(gaps) - set(added)):  # 有資料卻補不了,多半是缺口內除權息
             filled, added = fill_missing_days(bars, reference, gaps, today, self._ex_ratios(symbol, days))
-        if self._gap_cache.get(symbol) is not previous:  # 只在重新查來源時記錄,避免洗版
+        if self._gap_cache.get((market, symbol)) is not previous:  # 只在重新查來源時記錄,避免洗版
             logger.log(
                 logging.INFO if len(added) == len(gaps) else logging.WARNING,
                 "[marketdata/kline] %s 來源 %s 缺交易日 %s,已補 %s", symbol, vendor, gaps, added,
@@ -221,22 +231,22 @@ class MarketData:
         self._ex_ratio_cache[symbol] = (time.monotonic(), ratios)
         return ratios
 
-    def _gap_reference(self, symbol: str, gaps: frozenset[str], days: int, used: str) -> list:
+    def _gap_reference(self, symbol: str, market: str, gaps: frozenset[str], days: int, used: str) -> list:
         """依優先級找含有缺日的來源。已收盤的 K 棒不會變,快取以免盤中反覆打外部。"""
-        cached = self._gap_cache.get(symbol)
+        cached = self._gap_cache.get((market, symbol))
         if cached and gaps <= cached[1] and time.monotonic() - cached[0] < _GAP_CACHE_TTL_S:
             return cached[2]
         best: list = []
         best_hits = 0
         found: set[str] = set()
         absent: set[str] = set()
-        for source in sorted(self.config.sources_for("kline", "TW"), key=lambda s: s.priority):
+        for source in sorted(self.config.sources_for("kline", market), key=lambda s: s.priority):
             candidate = self._kline_engine.vendors.get(source.vendor)
             if (not source.enabled or source.vendor == used or candidate is None
-                    or (candidate.supports_markets and "TW" not in candidate.supports_markets)):
+                    or (candidate.supports_markets and market not in candidate.supports_markets)):
                 continue
             try:
-                rows = candidate.fetch([Symbol.parse(symbol, "TW")], {**(source.config or {}), "days": days})
+                rows = candidate.fetch([Symbol.parse(symbol, market)], {**(source.config or {}), "days": days})
             except Exception as exc:
                 logger.warning("[marketdata/kline] %s 補缺日來源 %s 失敗: %s", symbol, source.vendor, exc)
                 continue
@@ -250,8 +260,8 @@ class MarketData:
             if hits == len(gaps):
                 break
         for day in absent - found:
-            self._absent_days.setdefault(day, set()).add(symbol)
-        self._gap_cache[symbol] = (time.monotonic(), gaps, best)
+            self._absent_days.setdefault((market, day), set()).add(symbol)
+        self._gap_cache[(market, symbol)] = (time.monotonic(), gaps, best)
         return best
 
     def intraday_klines(self, symbol: str, *, market: str, interval: str = "30m") -> list:

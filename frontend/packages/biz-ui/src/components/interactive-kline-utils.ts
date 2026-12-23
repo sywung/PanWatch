@@ -1,4 +1,5 @@
-export type KlineInterval = '1d' | '1w' | '1m' | '5m' | '15m' | '30m' | '60m'
+/** `1m` is the monthly chart, so one-minute bars are `1min`. */
+export type KlineInterval = '1d' | '1w' | '1m' | '1min' | '5m' | '15m' | '30m' | '60m'
 export type BusinessDay = { year: number; month: number; day: number }
 export type UTCTimestamp = number & { readonly __utcTimestamp: unique symbol }
 export type KlineTime = BusinessDay | UTCTimestamp
@@ -69,7 +70,7 @@ export function doubledKlineRequestDays(requestedDays: number, maxDays = MAX_KLI
 }
 
 export function isIntradayInterval(interval: KlineInterval): boolean {
-  return interval === '5m' || interval === '15m' || interval === '30m' || interval === '60m'
+  return interval === '1min' || interval === '5m' || interval === '15m' || interval === '30m' || interval === '60m'
 }
 
 export function parseKlineTime(date: string, interval: KlineInterval): KlineTime | null {
@@ -177,7 +178,7 @@ export function movePaneTo(order: readonly SubPaneKey[], key: string, target: Su
   return next
 }
 
-const KLINE_INTERVALS: readonly KlineInterval[] = ['1d', '1w', '1m', '5m', '15m', '30m', '60m']
+const KLINE_INTERVALS: readonly KlineInterval[] = ['1d', '1w', '1m', '1min', '5m', '15m', '30m', '60m']
 
 export function parseKlineInterval(value: string | null): KlineInterval | undefined {
   return KLINE_INTERVALS.find(interval => interval === value)

@@ -27,6 +27,24 @@ def test_intraday_intervals_use_marketdata(interval, monkeypatch):
     ]
 
 
+def test_one_minute_bars_use_1min_because_1m_means_month(monkeypatch):
+    klines._INTRADAY_CACHE.clear()
+    calls = []
+
+    class FakeMarketData:
+        def intraday_klines(self, symbol, *, market, interval):
+            calls.append((symbol, market, interval))
+            return [Bar(date="2026-10-01 09:01", open=1, close=2, high=3, low=0.5, volume=10)]
+
+    monkeypatch.setattr(klines, "get_market_data", lambda: FakeMarketData())
+
+    result = klines.get_klines("2330", market="TW", days=1, interval="1min")
+
+    assert calls == [("2330", "TW", "1m")]
+    assert result["interval"] == "1min"
+    assert [bar["date"] for bar in result["klines"]] == ["2026-10-01 09:01"]
+
+
 def test_one_minute_interval_remains_monthly_aggregation(monkeypatch):
     klines._INTRADAY_CACHE.clear()
     calls = []

@@ -212,7 +212,8 @@ class MarketData:
             payload = market_get(
                 _YAHOO_CHART_URL.format(sym=ysym),
                 host_key="query2.finance.yahoo.com",
-                params={"interval": interval, "range": "60d"},
+                # Yahoo 的 1 分鐘資料最多只給約 7 天，要 60 天會回 422
+                params={"interval": interval, "range": "7d" if interval == "1m" else "60d"},
                 headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
                 timeout=10,
                 retries=1,

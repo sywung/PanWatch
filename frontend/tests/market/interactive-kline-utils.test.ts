@@ -21,6 +21,7 @@ describe('interactive kline time conversion', () => {
     expect(parseKlineTime('2026-10-01', '1w')).toEqual({ year: 2026, month: 10, day: 1 })
     expect(parseKlineTime('2026-10-01', '1m')).toEqual({ year: 2026, month: 10, day: 1 })
     expect(isIntradayInterval('1m')).toBe(false)
+    expect(isIntradayInterval('1min')).toBe(true)
   })
 })
 

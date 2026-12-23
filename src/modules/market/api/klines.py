@@ -11,7 +11,8 @@ from src.web.errors import api_error
 
 router = APIRouter()
 
-_INTRADAY_INTERVALS = frozenset({"5m", "15m", "30m", "60m"})
+# API 週期 → 行情層週期。API 的 1m 是月 K，所以 1 分鐘用 1min
+_INTRADAY_INTERVALS = {"1min": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "60m": "60m"}
 _INTRADAY_CACHE: dict[str, tuple[float, list]] = {}
 # 短於圖表 60 秒的自動更新間隔，否則兩者疊加會晚一輪
 _INTRADAY_TTL_TRADING_S = 30
@@ -22,7 +23,7 @@ class KlineItem(BaseModel):
     symbol: str = Field(..., description="股票代码")
     market: str = Field(..., description="市场: CN/HK/US")
     days: int | None = Field(default=60, description="K线天数")
-    interval: str | None = Field(default="1d", description="周期: 1d/1w/1m")
+    interval: str | None = Field(default="1d", description="周期: 1d/1w/1m(月)/1min/5m/15m/30m/60m")
 
 
 class KlineBatchRequest(BaseModel):
@@ -72,7 +73,7 @@ def _get_klines(symbol: str, market_code: MarketCode, days: int, interval: str) 
         bars = get_market_data().intraday_klines(
             symbol,
             market=market_code.value,
-            interval=normalized_interval,
+            interval=_INTRADAY_INTERVALS[normalized_interval],
         )
         if not bars:
             # 空結果多半是來源暫時失敗，不快取，下次請求重新抓

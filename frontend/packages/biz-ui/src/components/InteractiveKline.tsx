@@ -297,7 +297,7 @@ export default function InteractiveKline(props: {
     if (Number.isFinite(customDays) && customDays > 0) {
       return Math.min(MAX_KLINE_DAYS, Math.floor(customDays))
     }
-    if (interval === '5m' || interval === '15m' || interval === '30m' || interval === '60m') return 500
+    if (isIntradayInterval(interval)) return 500
     if (interval === '1m') return 1300
     if (interval === '1w') return 780
     return 500
@@ -1199,11 +1199,12 @@ export default function InteractiveKline(props: {
               void drawingController.clearDrawings()
             }}
           />
-          <div className="inline-flex rounded-lg border border-border/60 bg-accent/20 p-0.5">
+          <div className="inline-flex max-w-full flex-wrap rounded-lg border border-border/60 bg-accent/20 p-0.5">
             {([
               { value: '1d', label: tr('intervals.day') },
               { value: '1w', label: tr('intervals.week') },
               { value: '1m', label: tr('intervals.month') },
+              { value: '1min', label: tr('intervals.oneMinute') },
               { value: '5m', label: tr('intervals.fiveMinutes') },
               { value: '15m', label: tr('intervals.fifteenMinutes') },
               { value: '30m', label: tr('intervals.thirtyMinutes') },
@@ -1212,7 +1213,7 @@ export default function InteractiveKline(props: {
               <button
                 key={item.value}
                 type="button"
-                className={`h-7 min-w-[44px] rounded-md px-2.5 text-[12px] transition-colors ${
+                className={`h-7 min-w-[36px] whitespace-nowrap rounded-md px-1.5 text-[12px] transition-colors sm:min-w-[44px] sm:px-2.5 ${
                   interval === item.value
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground hover:bg-accent/60'

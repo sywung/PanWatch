@@ -33,6 +33,7 @@ describe('kline page helpers', () => {
   it('builds an encoded url and only accepts known intervals', () => {
     expect(klinePageUrl('2330', 'TW', '1w', '台積電')).toBe(`/kline/TW/2330?interval=1w&name=${encodeURIComponent('台積電')}`)
     expect(parseKlineInterval('1w')).toBe('1w')
+    expect(parseKlineInterval('1min')).toBe('1min')
     expect(parseKlineInterval('9d')).toBeUndefined()
     expect(parseKlineInterval(null)).toBeUndefined()
   })

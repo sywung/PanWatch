@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import importlib
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -400,6 +401,12 @@ def _find_cross_days(
     return None
 
 
+def _main_source(bars: list[KlineData]) -> str:
+    """多數 K 棒的來源；補上的缺日來自其他來源，不能只看第一根。"""
+    counts = Counter(bar.source for bar in bars if bar.source)
+    return counts.most_common(1)[0][0] if counts else ""
+
+
 class KlineCollector:
     """K线数据采集器（腾讯 API）"""
 
@@ -455,12 +462,12 @@ class KlineCollector:
         need = max(1, int(days or 1))
         hit = self._cache_hit(cache_key, need)
         if hit is not None:
-            source = next((bar.source for bar in hit if bar.source), "")
+            source = _main_source(hit)
             return hit, source
         with _get_fetch_lock(cache_key):
             hit = self._cache_hit(cache_key, need)
             if hit is not None:
-                source = next((bar.source for bar in hit if bar.source), "")
+                source = _main_source(hit)
                 return hit, source
             bars, source = self._fetch_with_source(symbol, days)
             if bars and len(bars) >= need:
@@ -479,7 +486,7 @@ class KlineCollector:
             return [], ""
         rows = [KlineData(date=bar.date, open=bar.open, close=bar.close,
                           high=bar.high, low=bar.low, volume=bar.volume,
-                          source=source) for bar in bars]
+                          source=bar.source or source) for bar in bars]
         return rows, source
 
     def _cache_hit(self, cache_key: str, need: int) -> list[KlineData] | None:

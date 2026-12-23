@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from threading import RLock
 
@@ -177,6 +178,12 @@ def _account_rows(positions: list[dict], current: float | None) -> list[dict]:
             "pnl_pct": pnl_pct,
         })
     return result
+
+
+def filled_days(bars, source: str | None) -> list[dict]:
+    """主要來源缺漏、改由其他來源補上的天數。"""
+    counts = Counter(name for bar in bars if (name := getattr(bar, "source", "")) and name != source)
+    return [{"source": name, "days": days} for name, days in counts.most_common()]
 
 
 def _stale_reason(as_of: str, market: str, now: datetime | None) -> str | None:

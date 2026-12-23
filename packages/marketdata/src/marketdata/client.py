@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from datetime import timezone
 from zoneinfo import ZoneInfo
@@ -225,7 +226,7 @@ class MarketData:
             if have:  # 前後都有資料、偏偏沒有這天,才算備援來源確認沒有
                 absent |= {day for day in gaps - have if min(have) < day < max(have)}
             if hits > best_hits:
-                best, best_hits = list(rows), hits
+                best, best_hits = [replace(row, source=source.vendor) for row in rows], hits
             if hits == len(gaps):
                 break
         for day in absent - found:

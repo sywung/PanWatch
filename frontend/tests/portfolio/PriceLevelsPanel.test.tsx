@@ -43,6 +43,7 @@ describe('PriceLevelsPanel', () => {
     await user.click(screen.getByRole('button', { name: '展开价位参考' }))
     expect((await screen.findAllByText('虛構公司')).length).toBeGreaterThan(0)
     expect(portfolioApi.priceLevels).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain('2026-12-23T10:00:00')
     await user.click(screen.getByRole('button', { name: '账户成本与损益' }))
     expect((await screen.findAllByText('虛構帳戶')).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/成本: 80/).length).toBeGreaterThan(0)
@@ -69,6 +70,14 @@ describe('PriceLevelsPanel', () => {
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect((await screen.findAllByText('日 K 不足')).length).toBeGreaterThan(0)
     expect(screen.getAllByText('无法计算').length).toBeGreaterThan(0)
+  })
+
+  it('names the backup source and how many days it filled', async () => {
+    vi.mocked(portfolioApi.priceLevels).mockResolvedValue({ items: [row({ kline_filled: [{ source: 'finmind', days: 2 }] })] })
+    const user = userEvent.setup()
+    render(<PriceLevelsPanel />)
+    await user.click(screen.getByRole('button', { name: '展开价位参考' }))
+    expect((await screen.findAllByText(/yahoo＋finmind 补 2 天/)).length).toBeGreaterThan(0)
   })
 
   it('sorts broken, near, normal, then unavailable rows in urgency order', () => {

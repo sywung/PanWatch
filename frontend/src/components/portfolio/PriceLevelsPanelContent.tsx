@@ -4,6 +4,7 @@ import { type HoldingsPriceLevel } from '@panwatch/api'
 import StockPriceAlertPanel from '@panwatch/biz-ui/components/stock-price-alert-panel'
 import { Button } from '@panwatch/base-ui/components/ui/button'
 import { marketSignTextClass } from '@/lib/market-colors'
+import { formatDateTime } from '@/lib/utils'
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 type DetailsToggle = (row: HoldingsPriceLevel) => void
@@ -28,6 +29,16 @@ function level(value: number | null, basis: string | null, unavailable: string, 
   if (value == null) return unavailable
   const label = basisLabel(basis, tr)
   return label ? `${price(value)} · ${label}` : price(value)
+}
+
+function klineSource(row: HoldingsPriceLevel, tr: Translate): string {
+  if (!row.kline_source) return ''
+  return [row.kline_source, ...(row.kline_filled ?? []).map(item => tr('klineFilled', item))].join(tr('klineSourceJoin'))
+}
+
+// 只有日期的報價時間照原樣顯示，避免被補上不存在的時刻
+function quoteTime(value: string | null): string {
+  return (value?.includes('T') && formatDateTime(value)) || value || '—'
 }
 
 function supportRange(row: HoldingsPriceLevel): string {
@@ -126,7 +137,7 @@ function DesktopRow(props: {
   return (
     <tr className="border-b border-border/30 align-top last:border-0">
       <td className="p-2"><button type="button" className="w-full min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-expanded={opened} onClick={() => props.toggleDetails(row)}><span className="block break-words font-medium">{row.name}</span><span className="font-mono text-muted-foreground">{row.market}:{row.symbol}</span></button></td>
-      <td className="p-2 font-mono">{price(row.current_price)}<span className="mt-1 block break-all font-sans text-[10px] text-muted-foreground">{row.quote_time || '—'}</span></td>
+      <td className="p-2 font-mono">{price(row.current_price)}<span className="mt-1 block break-all font-sans text-[10px] text-muted-foreground">{quoteTime(row.quote_time)}</span></td>
       <td className="p-2 font-mono">{level(row.stop.value, row.stop.basis, tr('noStop'), tr)}<span className={`mt-1 block font-sans ${dangerClass}`}>{tr(row.stop_state)}{row.distance_to_stop_pct == null ? '' : ` · ${distance(row.distance_to_stop_pct)}`}</span></td>
       <td className="p-2 font-mono">{supportRange(row)}</td>
       <td className="break-words p-2 font-mono">{level(row.pressure1.value, row.pressure1.basis, tr('noStop'), tr)}<br />{level(row.pressure2.value, row.pressure2.basis, tr('noStop'), tr)}</td>
@@ -169,8 +180,8 @@ function CardMetrics(props: { row: HoldingsPriceLevel; tr: Translate }) {
   const stateClass = stopStateClass(row)
   return (
     <dl className="mt-3 grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 text-xs">
-      <Metric label={tr('current')} value={price(row.current_price)} hint={row.quote_time || undefined} />
-      <Metric label={tr('baseDate')} value={row.as_of_date || '—'} hint={row.kline_source || undefined} />
+      <Metric label={tr('current')} value={price(row.current_price)} hint={quoteTime(row.quote_time)} />
+      <Metric label={tr('baseDate')} value={row.as_of_date || '—'} hint={klineSource(row, tr) || undefined} />
       <Metric label={tr('stop')} value={level(row.stop.value, row.stop.basis, tr('noStop'), tr)} hint={`${tr(row.stop_state)}${row.distance_to_stop_pct == null ? '' : ` · ${distance(row.distance_to_stop_pct)}`}`} hintClass={stateClass} />
       <Metric label={tr('support')} value={supportRange(row)} hint={basisLabel(row.support.lower_basis, tr) || undefined} />
       <Metric label={tr('pressure1')} value={level(row.pressure1.value, row.pressure1.basis, tr('noStop'), tr)} />
@@ -188,7 +199,7 @@ function DetailBlock(props: { row: HoldingsPriceLevel; tr: Translate }) {
   const { row, tr } = props
   return (
     <div className="mt-3 min-w-0 rounded-md bg-accent/20 p-3 text-xs">
-      <p className="break-words"><b>{tr('klineSource')}:</b> {row.kline_source || '—'} · <b>{tr('quoteTime')}:</b> {row.quote_time || '—'}</p>
+      <p className="break-words"><b>{tr('klineSource')}:</b> {klineSource(row, tr) || '—'} · <b>{tr('quoteTime')}:</b> {quoteTime(row.quote_time)}</p>
       <p className="mt-1 break-words"><b>{tr('support')}:</b> {level(row.support.lower, row.support.lower_basis, tr('noStop'), tr)} {row.support.upper != null && ` – ${level(row.support.upper, row.support.upper_basis, tr('noStop'), tr)}`}</p>
       {row.reason && <p className="mt-1 break-words">{tr('reason')}: {row.reason}</p>}
       <AccountDetails accounts={row.accounts} tr={tr} />

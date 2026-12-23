@@ -117,6 +117,7 @@ def test_client_fills_from_next_source_and_reuses_it(make):
     for _ in range(3):
         bars, vendor = md.klines_with_vendor("0050", market="TW", days=250)
         assert [b.date for b in bars] == [b.date for b in FULL] and vendor == "main"
+        assert {b.date: b.source for b in bars if b.source} == {"2026-12-21": "spare"}
     assert (main.calls, spare.calls) == (3, 1)
 
 

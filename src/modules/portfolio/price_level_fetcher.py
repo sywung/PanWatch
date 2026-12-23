@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from sqlalchemy.orm import Session
 
 from src.modules.portfolio.api import accounts
-from src.modules.portfolio.price_level_service import build_price_level_row
+from src.modules.portfolio.price_level_service import build_price_level_row, filled_days
 from src.platform.marketdata.collectors.kline_collector import KlineCollector, kline_source
 from src.platform.marketdata.models import ALL_MARKETS, MarketCode
 from src.platform.persistence.models import Account, Position, Stock
@@ -90,7 +90,8 @@ async def fetch_price_level_rows(items: list[dict]) -> list[dict]:
     for item, (bars, source, error) in zip(items, fetched, strict=True):
         stock = item["stock"]
         quote = quotes.get((stock["market"], stock["symbol"]))
-        row = build_price_level_row(stock, item["positions"], quote, bars, source)
+        row = {**build_price_level_row(stock, item["positions"], quote, bars, source),
+               "kline_filled": filled_days(bars, source)}
         if error:
             row = {**row, "status": "unavailable", "reason": error}
         elif row["current_price"] is None and row["status"] != "unavailable":

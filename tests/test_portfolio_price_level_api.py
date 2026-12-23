@@ -137,7 +137,7 @@ def test_price_levels_use_gap_filled_daily_bars(monkeypatch):
 
     def klines_with_vendor(symbol, **kwargs):
         seen.update(kwargs)
-        bar = SimpleNamespace(date="2026-12-22", open=1, close=1, high=1, low=1, volume=1)
+        bar = SimpleNamespace(date="2026-12-22", open=1, close=1, high=1, low=1, volume=1, source="")
         return [bar], "yahoo"
 
     monkeypatch.setattr(collector, "get_market_data", lambda: SimpleNamespace(klines_with_vendor=klines_with_vendor))
@@ -145,3 +145,29 @@ def test_price_levels_use_gap_filled_daily_bars(monkeypatch):
 
     assert "fill_gaps" not in seen
     assert (bars[-1].date, source) == ("2026-12-22", "yahoo")
+
+
+def test_filled_days_are_reported_even_when_the_first_bar_was_filled(monkeypatch):
+    """補上的 K 棒排在最前面時，主要來源仍是多數 K 棒的來源；快取命中時也一樣。"""
+    from types import SimpleNamespace
+
+    from marketdata.types import Bar
+    from src.platform.marketdata.collectors import kline_collector as collector
+
+    calls = []
+
+    def klines_with_vendor(symbol, **kwargs):
+        calls.append(symbol)
+        return [Bar(f"2026-{8 + i // 28:02d}-{i % 28 + 1:02d}", 10, 10, 11, 9, 1, source="finmind" if i in (0, 5) else "")
+                for i in range(120)], "yahoo"
+
+    monkeypatch.setattr(collector, "_KLINE_CACHE", {})
+    monkeypatch.setattr(collector, "get_market_data", lambda: SimpleNamespace(klines_with_vendor=klines_with_vendor))
+    monkeypatch.setattr(fetcher, "_fetch_quotes", lambda items: {})
+    item = {"stock": {"stock_id": 1, "market": "TW", "symbol": "FILLTEST", "name": "虛構公司"}, "positions": []}
+
+    for _ in range(2):
+        row = asyncio.run(fetcher.fetch_price_level_rows([item]))[0]
+        assert row["kline_source"] == "yahoo"
+        assert row["kline_filled"] == [{"source": "finmind", "days": 2}]
+    assert calls == ["FILLTEST"]

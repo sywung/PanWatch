@@ -64,6 +64,8 @@ class Bar:
     high: float
     low: float
     volume: float = 0.0
+    # 只有從其他來源補上的缺日才填，不參與相等比較
+    source: str = field(default="", compare=False)
 
 
 @dataclass

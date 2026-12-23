@@ -52,6 +52,8 @@ export interface HoldingsPriceLevel {
   quote_time: string | null
   as_of_date: string | null
   kline_source: string | null
+  /** 主要來源缺漏、改由其他來源補上的天數 */
+  kline_filled?: { source: string; days: number }[]
   formula_version: string
   support: {
     lower: number | null

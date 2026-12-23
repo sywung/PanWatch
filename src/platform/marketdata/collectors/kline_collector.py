@@ -113,6 +113,7 @@ class KlineData:
     high: float
     low: float
     volume: float
+    source: str = ""
 
 
 @dataclass
@@ -447,6 +448,39 @@ class KlineCollector:
                 _FAIL_UNTIL[cache_key] = now + _fail_cooldown(self.market)
                 _FAIL_NEED[cache_key] = need
             return klines[-need:] if len(klines) > need else klines
+
+    def get_klines_with_source(self, symbol: str, days: int = 120) -> tuple[list[KlineData], str]:
+        """取得日 K 與主要來源名稱；台股缺交易日由行情層統一補上。"""
+        cache_key = f"price_levels:{self.market.value}:{symbol}"
+        need = max(1, int(days or 1))
+        hit = self._cache_hit(cache_key, need)
+        if hit is not None:
+            source = next((bar.source for bar in hit if bar.source), "")
+            return hit, source
+        with _get_fetch_lock(cache_key):
+            hit = self._cache_hit(cache_key, need)
+            if hit is not None:
+                source = next((bar.source for bar in hit if bar.source), "")
+                return hit, source
+            bars, source = self._fetch_with_source(symbol, days)
+            if bars and len(bars) >= need:
+                _KLINE_CACHE[cache_key] = (time.time(), len(bars), list(bars))
+            return bars[-need:] if len(bars) > need else bars, source
+
+    def _fetch_with_source(self, symbol: str, days: int) -> tuple[list[KlineData], str]:
+        """經行情層取數（含台股缺日修正），並附上主要來源名稱。"""
+        try:
+            bars, source = get_market_data().klines_with_vendor(
+                symbol, market=self.market.value, days=days,
+                min_count=max(21, min(days, 61)),
+            )
+        except Exception as exc:
+            logger.debug("日 K 取得失敗 %s:%s：%s", self.market.value, symbol, exc)
+            return [], ""
+        rows = [KlineData(date=bar.date, open=bar.open, close=bar.close,
+                          high=bar.high, low=bar.low, volume=bar.volume,
+                          source=source) for bar in bars]
+        return rows, source
 
     def _cache_hit(self, cache_key: str, need: int) -> list[KlineData] | None:
         """命中新鲜正缓存(TTL 内且条数足够)则返回切片,否则 None。"""

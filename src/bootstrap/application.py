@@ -41,7 +41,7 @@ from src.modules.market.api import (
 )
 from src.modules.mobile import api as mobile_api
 from src.modules.paper_trading.api import paper_trading
-from src.modules.portfolio.api import accounts, dashboard, futures_positions, history
+from src.modules.portfolio.api import accounts, dashboard, futures_positions, history, price_levels
 from src.modules.research.api import (
     context,
     evaluations,
@@ -121,6 +121,9 @@ app.include_router(
 )
 app.include_router(
     accounts.router, prefix="/api", tags=["accounts"], dependencies=protected
+)
+app.include_router(
+    price_levels.router, prefix="/api", tags=["accounts"], dependencies=protected
 )
 app.include_router(
     futures_positions.router,

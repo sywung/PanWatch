@@ -277,6 +277,19 @@ PANWATCH_TOOL_DESCRIPTORS += (
         data_freshness=ToolDataFreshness.NEAR_REAL_TIME,
         output_summary="台指 VIX 日收盘与 20 日均、景气灯号分数、领先指标、出口年增率。",
     ),
+    ToolDescriptor(
+        tool_name="get_holdings_price_levels",
+        title="查詢持股價位參考",
+        summary="一次讀取股票與 ETF 持倉的支撐參考區、停損參考、壓力一／二及各帳戶成本損益。",
+        use_cases=["查看持股支撐與壓力", "查看持股停損參考", "檢視持股是否接近停損"],
+        keywords=["持股", "支撐", "壓力", "停損", "減碼", "需要賣", "停損參考"],
+        aliases=["持倉價位參考", "持股支撐壓力", "持股停損參考"],
+        domain="portfolio",
+        capabilities=["portfolio_read", "price_level_reference"],
+        data_freshness=ToolDataFreshness.NEAR_REAL_TIME,
+        estimated_latency_ms=5_000,
+        output_summary="持股現價、K 線基準日、價位依據、停損距離與帳戶成本損益；僅供參考。",
+    ),
 )
 
 

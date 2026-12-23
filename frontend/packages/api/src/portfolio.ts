@@ -38,9 +38,53 @@ export interface PortfolioBenchmark {
   curve?: BenchmarkCurvePoint[]
 }
 
+export interface PriceReference {
+  value: number | null
+  basis: string | null
+}
+
+export interface HoldingsPriceLevel {
+  stock_id: number
+  symbol: string
+  market: string
+  name: string
+  current_price: number | null
+  quote_time: string | null
+  as_of_date: string | null
+  kline_source: string | null
+  formula_version: string
+  support: {
+    lower: number | null
+    upper: number | null
+    lower_basis: string | null
+    upper_basis: string | null
+  }
+  stop: PriceReference
+  pressure1: PriceReference
+  pressure2: PriceReference
+  distance_to_stop_pct: number | null
+  status: 'ok' | 'downtrend' | 'no_support' | 'unavailable'
+  reason: string | null
+  stop_state: 'below_stop' | 'near_stop' | 'above_stop' | 'unknown'
+  stop_message: string | null
+  accounts: Array<{
+    account_id: number
+    account_name: string
+    quantity: number
+    cost_price: number
+    pnl_pct: number | null
+  }>
+}
+
 export const portfolioApi = {
   /** 真实持仓组合诊断(集中度/分布/风险提示)。 */
   diagnostics: () => fetchAPI<PortfolioDiagnostics>('/portfolio/diagnostics'),
+
+  /** 取得持倉價位參考；只有展開面板時才呼叫。 */
+  priceLevels: (accountId?: number) => fetchAPI<{ items: HoldingsPriceLevel[] }>(
+    `/portfolio/price-levels${accountId ? `?account_id=${accountId}` : ''}`,
+    { timeoutMs: 40000 },
+  ),
 
   /** 组合 vs 基准(超额/信息比率/相对回撤 + 归一化曲线)。 */
   benchmark: (params?: { days?: number; benchmark?: string }) =>

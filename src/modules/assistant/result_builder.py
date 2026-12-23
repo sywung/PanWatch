@@ -135,6 +135,33 @@ def _first_paragraph(answer: str) -> str:
     return ""
 
 
+def _holding_price_level_facts(data: dict[str, Any], language: str) -> str:
+    """將價位工具的精簡資料轉成附基準日與帳戶成本的事實摘要。"""
+    items = data.get("items") if isinstance(data.get("items"), list) else []
+    facts = []
+    for row in items:
+        if not isinstance(row, dict):
+            continue
+        def number(value):
+            return _display_number(_number(value))
+
+        low, high = row.get("support") or [None, None]
+        first, second = row.get("pressure") or [None, None]
+        accounts = [item for item in row.get("accounts", []) if isinstance(item, dict)]
+        identity = f"{row.get('market')}:{row.get('symbol')} {row.get('name')}"
+        if language == "en-US":
+            account_text = "; ".join(f"{item.get('name')} {item.get('quantity')} shares, cost {number(item.get('cost'))}, return {number(item.get('pnl_pct'))}%" for item in accounts) or "none"
+            facts.append(
+                f"{identity}: quote {number(row.get('current_price'))}, completed-bar date {row.get('as_of_date') or 'unavailable'}, support zone {number(low)}–{number(high)}, stop reference {number(row.get('stop'))} ({row.get('stop_basis') or 'unavailable'}), resistance one/two {number(first)}/{number(second)}, state {row.get('stop_state')}; accounts: {account_text}"
+            )
+        else:
+            account_text = "、".join(f"{item.get('name')} {item.get('quantity')} 股／成本 {number(item.get('cost'))}／損益 {number(item.get('pnl_pct'))}%" for item in accounts) or "無"
+            facts.append(
+                f"{identity}：現價 {number(row.get('current_price'))}，基準日 {row.get('as_of_date') or '無'}；支撐參考區 {number(low)}–{number(high)}，停損參考 {number(row.get('stop'))}（{row.get('stop_basis') or '無法計算'}），壓力一／二 {number(first)}／{number(second)}，停損狀態 {row.get('stop_message') or row.get('stop_state')}；帳戶：{account_text}"
+            )
+    return "\n".join(facts)
+
+
 def _parse_json_object(raw: str) -> dict[str, Any]:
     text = raw.strip()
     fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
@@ -254,6 +281,12 @@ def _evidence_and_facts(
                 missing_data.append(_localized(language, "该请求包含尚未实现的条件：" + "、".join(gaps) + "；能力检查通过不代表提醒已创建。", "This request needs unsupported conditions: " + ", ".join(gaps) + ". A completed capability check does not mean an alert was created."))
             if "referenced_request_missing" in data.get("requires_clarification", []):
                 missing_data.append(_localized(language, "尚未定位重试所指的用户请求，不能判断原条件是否支持；需明确标的和条件。", "The retry's original user request could not be resolved; its conditions cannot be assessed until clarified."))
+        elif tool_name == "get_holdings_price_levels":
+            fact_text = _holding_price_level_facts(data, language) or summary
+            if data.get("truncated"):
+                missing_data.append(_localized(language, "持倉清單受工具結果長度限制；已優先保留停損狀態較急迫的標的。", "The holdings list was shortened to fit the tool result limit; holdings with more urgent stop states were retained first."))
+            if language != "en-US":
+                fact_text = "依固定公式計算，僅供參考，不是買賣建議。回測中，照這些價位出場的平均報酬低於一直持有，但最大回撤較小。\n" + fact_text
         elif tool_name == "get_stock_quote":
             price = _number(data.get("current_price"))
             change_pct = _number(data.get("change_pct")) if data.get("is_realtime") else None

@@ -11,6 +11,7 @@ TOOL_PRESENTATIONS_EN: dict[str, tuple[str, str]] = {
     "get_monitoring_health": ("Get monitoring health", "Read price-alert check health, daily trigger quota and durable delivery states; no credentials or writes."),
     "get_notification_channels": ("Get notification channels", "Read channel IDs, names, types and enabled/default flags; never return secrets."),
     "get_tw_macro": ("Get Taiwan macro data", "Read the TAIFEX Taiwan VIX daily close with its 20-day average, NDC business cycle signal, leading index and export growth; not intraday and excludes the US VIX."),
+    "get_holdings_price_levels": ("Get holding price references", "Read support zones, stop references, two resistance references, quote time, completed-bar date, and per-account cost and return for held stocks and ETFs. Reference only; this tool does not provide trading instructions."),
     "get_watchlist": ("Get watchlist", "Read the saved watchlist with market-qualified symbols."),
     "get_research_history": ("Get research history", "Read market-scoped historical suggestions, reports and snapshots with dates and expiry."),
     "get_stock_events": ("Get stock events", "Read CN announcements with source links, publication dates and IDs; HK/US regulatory filings are not covered."),
@@ -57,6 +58,7 @@ INPUT_DESCRIPTIONS_EN: dict[str, str] = {
     "repeat_mode": "Whether the alert triggers once or repeatedly.",
     "market_hours_mode": "Whether the alert runs only during market hours.",
     "expire_at": "ISO-8601 expiry time; use null to clear it.",
+    "symbols": "Optional stock symbols used to filter current holdings only.",
 }
 
 

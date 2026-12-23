@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
@@ -19,6 +20,43 @@ from .watch_request import UNSUPPORTED_LABELS, inspect_watch_request, original_u
 
 
 TW_MACRO_SOURCE_LABELS = {"vix": "台指 VIX", "ndc": "国发会景气指标"}
+PRICE_LEVEL_DISCLOSURE = "依固定公式計算，僅供參考，不是買賣建議。回測中，照這些價位出場的平均報酬低於一直持有，但最大回撤較小。"
+
+
+def _rounded(value, digits: int):
+    return round(value, digits) if isinstance(value, (int, float)) else None
+
+
+def _compact_price_level(row: dict) -> dict:
+    """每檔只留回答需要的欄位，讓 30 檔持股能一次放進結果。"""
+    support, stop = row.get("support") or {}, row.get("stop") or {}
+    compact = {
+        "symbol": row.get("symbol"), "market": row.get("market"), "name": row.get("name"),
+        "current_price": row.get("current_price"), "as_of_date": row.get("as_of_date"),
+        "support": [support.get("lower"), support.get("upper")],
+        "stop": stop.get("value"), "stop_basis": stop.get("basis"),
+        "pressure": [(row.get(key) or {}).get("value") for key in ("pressure1", "pressure2")],
+        "distance_to_stop_pct": _rounded(row.get("distance_to_stop_pct"), 1),
+        "status": row.get("status"), "stop_state": row.get("stop_state"),
+        "reason": row.get("reason"), "stop_message": row.get("stop_message"),
+        "accounts": [{"name": item.get("account_name"), "quantity": item.get("quantity"),
+                      "cost": item.get("cost_price"), "pnl_pct": _rounded(item.get("pnl_pct"), 2)}
+                     for item in row.get("accounts", [])],
+    }
+    return {key: value for key, value in compact.items() if value not in (None, [None, None])}
+
+
+def _bound_price_level_results(rows: list[dict], max_chars: int = 14000) -> tuple[list[dict], bool]:
+    """先保留急迫標的，再將工具資料限制在固定字元數內。"""
+    rank = {"below_stop": 0, "near_stop": 1}
+    ordered = sorted(rows, key=lambda row: (rank.get(row.get("stop_state"), 2), row.get("market", ""), row.get("symbol", "")))
+    selected = []
+    for row in ordered:
+        candidate = [*selected, _compact_price_level(row)]
+        if len(json.dumps(candidate, ensure_ascii=False, separators=(",", ":"))) > max_chars:
+            continue
+        selected = candidate
+    return selected, len(selected) < len(rows)
 
 
 def _time(value) -> str | None:
@@ -81,6 +119,49 @@ def register_context_tools(registry, bind, tool_spec) -> None:
             summary=summary, data=data,
             sources=[{"name": "期交所台指 VIX／国发会景气指标", "as_of": vix.get("date")}],
             observed_at=datetime.now(UTC),
+        )
+
+    async def get_holdings_price_levels(request, arguments):
+        from src.modules.portfolio.price_level_fetcher import (
+            _holdings,
+            fetch_price_level_rows,
+        )
+
+        symbols = arguments.get("symbols")
+        if symbols is not None and (
+            not isinstance(symbols, list)
+            or any(not isinstance(symbol, str) or not symbol.strip() for symbol in symbols)
+        ):
+            return ToolResult.failure(summary="symbols 必須是股票代碼陣列。", error_code="symbols_invalid")
+        wanted = {value.strip().upper() for value in symbols or []}
+        holdings = await run_db_operation(bind, lambda db: _holdings(db, None))
+        if wanted:
+            holdings = [item for item in holdings if item["stock"]["symbol"].upper() in wanted]
+        if not holdings:
+            return ToolResult.success(
+                summary=PRICE_LEVEL_DISCLOSURE + " 目前沒有符合篩選的股票或 ETF 持倉。",
+                data={"items": [], "count": 0, "truncated": False},
+                sources=[{"name": "PanWatch 持股價位參考"}], observed_at=datetime.now(UTC),
+            )
+        rows = await fetch_price_level_rows(holdings)
+        compact, truncated = _bound_price_level_results(rows)
+        urgent = [
+            f"{row['market']}:{row['symbol']}"
+            for row in compact if row.get("stop_state") in {"below_stop", "near_stop"}
+        ]
+        summary = PRICE_LEVEL_DISCLOSURE + f" 共 {len(rows)} 檔。"
+        if urgent:
+            summary += "優先留意：" + "、".join(urgent) + "。"
+        if truncated:
+            shown = {(row["market"], row["symbol"]) for row in compact}
+            omitted = "、".join(f"{row['market']}:{row['symbol']}" for row in rows
+                               if (row["market"], row["symbol"]) not in shown)
+            summary += f"受工具結果長度限制，只回傳 {len(compact)} 檔；未列出：{omitted}。"
+        return ToolResult.success(
+            summary=summary,
+            data={"items": compact, "count": len(rows), "returned": len(compact), "truncated": truncated,
+                  "quote_time": max((str(row["quote_time"]) for row in rows if row.get("quote_time")), default=None)},
+            sources=[{"name": "PanWatch 持股價位參考"}], observed_at=datetime.now(UTC),
         )
 
     async def get_watchlist(request, arguments):
@@ -202,6 +283,7 @@ def register_context_tools(registry, bind, tool_spec) -> None:
         ("check_watch_request", "检查关注请求与能力", "从用户原始请求识别标的/范围/期限/通知渠道及不支持条件；明确重试沿用前一用户请求，不接受模型改写。相对到期保留原锚点。", {}, [], check_watch_request, False),
         ("get_notification_channels", "查询通知渠道", "列出渠道 ID/名称/类型/启用/默认状态，不返回密钥；创建指定渠道提醒前查询。", {}, [], get_notification_channels, True),
         ("get_tw_macro", "查询台湾 VIX 与总经", "读取台指 VIX（台湾恐慌指数／波动率指数，期交所日收盘与 20 日均）、国发会景气对策信号、领先指标与出口年增率。无需参数；不是盘中即时值，不含美国 VIX。", {}, [], get_tw_macro, False),
+        ("get_holdings_price_levels", "查詢持股價位參考", "一次讀取股票與 ETF 持倉的支撐參考區、停損參考、壓力一／二、現價距離、基準日及各帳戶成本損益。僅供參考；不得延伸為交易指令。可選 symbols 限定持股代碼。", {"symbols": {"type": "array", "items": {"type": "string"}, "description": "可選；只篩選使用者目前持有的股票代碼。"}}, [], get_holdings_price_levels, False),
         ("get_watchlist", "查询自选股票", "读取真实自选库，包含市场代码；与持仓范围不同。", {"market": stock_schema["market"], "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, [], get_watchlist, True),
         ("get_research_history", "查询历史研究", "读取按市场和标的保存的历史建议、快照、报告及时间。包括过期建议并标注，不能冒充当前研究。", {**stock_schema, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, ["symbol"], get_research_history, True),
         ("get_stock_events", "查询公告事件", "读取 CN 股票公告事件及真实来源、发布时间和编号。HK/US 监管公告未覆盖。", {**stock_schema, "since_days": {"type": "integer", "minimum": 1, "maximum": 365}, "limit": {"type": "integer", "minimum": 1, "maximum": 20}}, ["symbol"], get_stock_events, True),

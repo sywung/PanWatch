@@ -68,7 +68,10 @@ export default function StockPriceAlertPanel(props: {
   market: string
   stockName?: string
   stockId?: number
-  mode?: 'icon' | 'inline'
+  mode?: 'icon' | 'inline' | 'preset'
+  presetPrice?: number
+  triggerLabel?: string
+  formDescription?: string
   initialTotal?: number
   initialEnabled?: number
   onChanged?: () => void
@@ -173,8 +176,16 @@ export default function StockPriceAlertPanel(props: {
     loadSummaryOnly()
   }, [loadSummaryOnly, mode, open, props.initialTotal])
 
-  const openCreate = async () => {
+  const openCreate = async (presetPrice?: number) => {
     try {
+      if (mode === 'preset') {
+        const [stockData, channelData] = await Promise.all([
+          stocksApi.list(),
+          fetchAPI<NotifyChannel[]>('/channels'),
+        ])
+        setStocks(stockData || [])
+        setChannels(channelData || [])
+      }
       const stockId = await ensureStockId()
       if (!stockId) {
         toast(tr('messages.stockNotFound'), 'error')
@@ -185,6 +196,12 @@ export default function StockPriceAlertPanel(props: {
         ...DEFAULT_FORM,
         stock_id: stockId,
         name: props.stockName ? tr('defaultName', { name: props.stockName }) : '',
+        items: presetPrice && presetPrice > 0
+          ? [{ type: 'price', op: '<=', value: presetPrice }]
+          : DEFAULT_FORM.items,
+        expire_at: presetPrice && presetPrice > 0
+          ? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
+          : '',
       })
       setFormOpen(true)
     } catch (e) {
@@ -250,7 +267,19 @@ export default function StockPriceAlertPanel(props: {
     }
   }
 
-  const trigger = mode === 'inline' ? (
+  const trigger = mode === 'preset' ? (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      className="h-8 px-2.5 whitespace-nowrap"
+      disabled={!props.presetPrice || props.presetPrice <= 0}
+      onClick={() => { void openCreate(props.presetPrice) }}
+    >
+      <Bell className="w-3.5 h-3.5" />
+      {props.triggerLabel || tr('create')}
+    </Button>
+  ) : mode === 'inline' ? (
     <Button
       variant="secondary"
       size="sm"
@@ -332,7 +361,7 @@ export default function StockPriceAlertPanel(props: {
         open={formOpen}
         onOpenChange={setFormOpen}
         title={editingId ? tr('editTitle') : tr('createTitle')}
-        description={tr('formDescription')}
+        description={props.formDescription || tr('formDescription')}
         stocks={formStocks}
         channels={channels}
         initial={form}

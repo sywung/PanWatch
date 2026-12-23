@@ -29,6 +29,7 @@ import { DeepAnalysisModal } from '@panwatch/biz-ui/components/deep-analysis-mod
 import StockPriceAlertPanel from '@panwatch/biz-ui/components/stock-price-alert-panel'
 import { DispersionPanel } from '@/components/DispersionPanel'
 import { FuturesPositionsSection } from '@/components/portfolio/FuturesPositionsSection'
+import { PriceLevelsPanel } from '@/components/portfolio/PriceLevelsPanel'
 import { searchExampleFor } from '@/lib/search-example'
 import { useTranslation } from 'react-i18next'
 import { localizeAgentDescription, localizeAgentName } from '@/i18n/agent-labels'
@@ -1731,6 +1732,11 @@ export default function StocksPage() {
       </Dialog>
 
       {/* Accounts & Positions */}
+      {viewTab === 'positions' && (
+        <div className="mb-4 min-w-0">
+          <PriceLevelsPanel onAlertChanged={loadPriceAlertSummaries} />
+        </div>
+      )}
       {viewTab === 'positions' && (
         portfolio && portfolio.accounts.length === 0 ? (
           <div className="card flex flex-col items-center justify-center py-20">

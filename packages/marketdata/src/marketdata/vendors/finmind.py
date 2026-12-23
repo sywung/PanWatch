@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from marketdata.http import market_get
@@ -100,6 +100,23 @@ class FinMindKlineVendor(KlineVendor):
             log_label="FinMind 期貨日 K",
         )
         return _parse_futures_bars(payload, days)
+
+
+def fetch_ex_ratios(symbol: Symbol, config: dict) -> dict[str, float]:
+    """台股除權息比例：{除權息日: 除權息後參考價 / 前一日收盤}。"""
+    payload, _ = _request_payload(
+        symbol, config, dataset="TaiwanStockDividendResult",
+        data_id=symbol.code.strip(), log_label="FinMind 台股除權息",
+    )
+    ratios = {}
+    for row in (payload.get("data") or []) if isinstance(payload, dict) else []:
+        try:
+            before, after = float(row["before_price"]), float(row["after_price"])
+            if before > 0 and after > 0:
+                ratios[date.fromisoformat(str(row["date"])[:10]).isoformat()] = after / before
+        except (KeyError, TypeError, ValueError):
+            continue
+    return ratios
 
 
 def _parse_stock_bars(payload: object, days: int) -> list[Bar]:

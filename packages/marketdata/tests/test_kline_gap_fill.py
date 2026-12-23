@@ -77,6 +77,31 @@ def test_tail_gap_is_left_alone_when_latest_price_is_not_raw():
     assert fill_missing_days(own, FULL, ["2026-12-21"], TODAY) == (own, [])
 
 
+# 00713 實例：12-21 除息 1.25 元，Yahoo 漏掉 12-21、12-22
+RAW = [*[bar(b.date, 59.1) for b in series("2026-12-10", "2026-12-18")],
+       bar("2026-12-21", 58.4), bar("2026-12-22", 58.0), bar("2026-12-23", 57.5)]
+ADJUSTED = [*[bar(b.date, 57.85) for b in series("2026-12-10", "2026-12-18")], bar("2026-12-23", 57.5)]
+RATIO = 57.85 / 59.1
+
+
+@pytest.mark.parametrize("today", [TODAY, date(2026, 12, 24)])
+@pytest.mark.parametrize("ex_day, expected", [
+    ("2026-12-21", (58.4, 58.0)),
+    ("2026-12-22", (58.4 * RATIO, 58.0)),
+    ("2026-12-23", (58.4 * RATIO, 58.0 * RATIO)),
+])
+def test_gap_across_ex_dividend_uses_the_published_ratio(ex_day, expected, today):
+    gaps = ["2026-12-21", "2026-12-22"]
+    filled, added = fill_missing_days(ADJUSTED, RAW, gaps, today, {ex_day: RATIO, "2026-09-21": 0.98})
+    assert added == gaps
+    assert tuple(b.close for b in filled if b.date in gaps) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("ratios", [{}, {"2026-12-21": 0.95}, {"2026-12-18": RATIO}, {"2026-12-24": RATIO}])
+def test_gap_is_left_alone_when_ex_dividend_does_not_explain_it(ratios):
+    assert fill_missing_days(ADJUSTED, RAW, ["2026-12-21", "2026-12-22"], TODAY, ratios) == (ADJUSTED, [])
+
+
 class Vendor:
     supports_markets = {"TW"}
 
@@ -119,6 +144,36 @@ def test_client_fills_from_next_source_and_reuses_it(make):
         assert [b.date for b in bars] == [b.date for b in FULL] and vendor == "main"
         assert {b.date: b.source for b in bars if b.source} == {"2026-12-21": "spare"}
     assert (main.calls, spare.calls) == (3, 1)
+
+
+def test_client_asks_for_ex_dividends_only_when_needed(make, monkeypatch):
+    calls = []
+
+    def fetch(symbol, config):
+        calls.append(symbol.code)
+        return {"2026-12-21": RATIO}
+
+    monkeypatch.setattr(client_module, "fetch_ex_ratios", fetch)
+    make(main=Vendor(without(FULL, "2026-12-21")), finmind=Vendor(FULL)).klines("0050", market="TW", days=250)
+    assert calls == []
+    md = make(main=Vendor(ADJUSTED), finmind=Vendor(RAW))
+    for _ in range(2):
+        bars = md.klines("00713", market="TW", days=250)
+        assert [(b.date, b.close, b.source) for b in bars[-3:-1]] == [
+            ("2026-12-21", 58.4, "finmind"), ("2026-12-22", 58.0, "finmind")]
+    assert calls == ["00713"]
+    assert make(main=Vendor(ADJUSTED), other=Vendor(RAW)).klines("00713", market="TW", days=250) == ADJUSTED
+    assert calls == ["00713"]
+
+
+def test_failed_ex_dividend_lookup_keeps_the_other_filled_days(make, monkeypatch):
+    def fail(symbol, config):
+        raise RuntimeError("quota")
+
+    monkeypatch.setattr(client_module, "fetch_ex_ratios", fail)
+    md = make(main=Vendor(without(ADJUSTED, "2026-12-15")), finmind=Vendor(RAW))
+    bars = md.klines("00713", market="TW", days=250)
+    assert [b.date for b in bars if b.source] == ["2026-12-15"]
 
 
 def test_client_keeps_requested_length(make):

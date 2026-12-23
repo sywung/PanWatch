@@ -35,6 +35,7 @@ from marketdata.types import (
     ShareholderItem,
 )
 from marketdata.vendors.discovery import DiscoveryVendor
+from marketdata.vendors.finmind import fetch_ex_ratios
 from marketdata.vendors.news import EastmoneyStockNewsVendor
 from marketdata.vendors.base import ShareholdersVendor
 
@@ -80,6 +81,7 @@ class MarketData:
         # 補缺日用的備援 K 棒:(symbol) -> (取得時間, 查過的缺日, K 棒)
         self._gap_cache: dict[str, tuple[float, frozenset[str], list]] = {}
         self._absent_days: dict[str, set[str]] = {}
+        self._ex_ratio_cache: dict[str, tuple[float, dict[str, float]]] = {}
         self.metrics = metrics or InMemoryMetricsSink()
         self._quote_engine = Engine(
             datatype="quote",
@@ -194,12 +196,30 @@ class MarketData:
         previous = self._gap_cache.get(symbol)
         reference = self._gap_reference(symbol, frozenset(gaps), days, vendor)
         filled, added = fill_missing_days(bars, reference, gaps, today)
+        if {bar.date for bar in reference} & (set(gaps) - set(added)):  # 有資料卻補不了,多半是缺口內除權息
+            filled, added = fill_missing_days(bars, reference, gaps, today, self._ex_ratios(symbol, days))
         if self._gap_cache.get(symbol) is not previous:  # 只在重新查來源時記錄,避免洗版
             logger.log(
                 logging.INFO if len(added) == len(gaps) else logging.WARNING,
                 "[marketdata/kline] %s 來源 %s 缺交易日 %s,已補 %s", symbol, vendor, gaps, added,
             )
         return filled[-days:] if days > 0 else filled
+
+    def _ex_ratios(self, symbol: str, days: int) -> dict[str, float]:
+        """除權息比例,沿用 FinMind 日 K 來源的設定;停用或失敗時回空,快取以免反覆打外部。"""
+        cached = self._ex_ratio_cache.get(symbol)
+        if cached and time.monotonic() - cached[0] < _GAP_CACHE_TTL_S:
+            return cached[1]
+        source = next((s for s in self.config.sources_for("kline", "TW")
+                       if s.enabled and s.vendor == "finmind"), None)
+        ratios: dict[str, float] = {}
+        if source:
+            try:
+                ratios = fetch_ex_ratios(Symbol.parse(symbol, "TW"), {**(source.config or {}), "days": days})
+            except Exception as exc:
+                logger.warning("[marketdata/kline] %s 查除權息失敗: %s", symbol, exc)
+        self._ex_ratio_cache[symbol] = (time.monotonic(), ratios)
+        return ratios
 
     def _gap_reference(self, symbol: str, gaps: frozenset[str], days: int, used: str) -> list:
         """依優先級找含有缺日的來源。已收盤的 K 棒不會變,快取以免盤中反覆打外部。"""

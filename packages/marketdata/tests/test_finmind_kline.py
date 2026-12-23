@@ -91,3 +91,14 @@ def test_non_tw_symbol_makes_no_request(monkeypatch):
     calls = _install(monkeypatch, {"status": 200, "data": []})
     assert fm.FinMindKlineVendor().fetch([Symbol.parse("AAPL", "US")], {}) == []
     assert calls == []
+
+
+def test_ex_ratios_use_published_prices_and_skip_bad_rows(monkeypatch):
+    calls = _install(monkeypatch, {"status": 200, "data": [
+        {"date": "2026-12-21", "before_price": 59.1, "after_price": 57.85},
+        {"date": "2026-09-21", "before_price": 0, "after_price": 63.85},
+        {"date": "bad", "before_price": 10, "after_price": 9},
+        {"date": "2026-06-22"},
+    ]})
+    assert fm.fetch_ex_ratios(Symbol.parse("00713", "TW"), {"days": 60}) == {"2026-12-21": 57.85 / 59.1}
+    assert calls[0][1]["params"]["dataset"] == "TaiwanStockDividendResult"
